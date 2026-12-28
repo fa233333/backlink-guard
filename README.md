@@ -17,7 +17,7 @@ npm run demo
 To run the CLI from a checkout of this repository:
 
 ```bash
-npx --yes github:fa233333/backlink-guard#v0.1.2 check --config examples/demo/config.json --base examples/demo/base --head examples/demo/head --out report
+npx --yes github:fa233333/backlink-guard#v0.1.3 check --config examples/demo/config.json --base examples/demo/base --head examples/demo/head --out report
 ```
 
 The demo compares the offline fixture in `examples/demo`. The numbers below are example data computed by the checker: 7 references, 6 unique targets, and 3 new failures before the compatibility fixes.
@@ -49,7 +49,7 @@ permissions:
 
 steps:
   - uses: actions/checkout@v7
-  - uses: fa233333/backlink-guard@v0.1.2
+  - uses: fa233333/backlink-guard@v0.1.3
     with:
       base: ../base-site
       head: ../head-site
