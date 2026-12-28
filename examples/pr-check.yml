@@ -31,7 +31,7 @@ jobs:
           npm ci
           npm run build
           test -d site
-      - uses: fa233333/backlink-guard@v0.1.3
+      - uses: fa233333/backlink-guard@v0.1.4
         with:
           base: ../docs-base/site
           head: site

@@ -83,50 +83,61 @@ export function buildIndex(root: string): SiteIndex {
     throw new GuardError(`Build directory is missing: ${root}`);
   }
   const index: SiteIndex = { root: fs.realpathSync(root), pages: new Map() };
-  const seenDirs = new Set<string>();
+  // Real paths currently on the walk. This stops symlink cycles without dropping
+  // a second in-tree path that points at a directory already indexed.
+  const visiting = new Set<string>();
   const visit = (dir: string) => {
-    const realDir = fs.realpathSync(dir);
-    if (seenDirs.has(realDir)) return;
-    seenDirs.add(realDir);
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      const full = path.join(dir, entry.name);
-      let isDir = entry.isDirectory();
-      let isFile = entry.isFile();
-      let real = full;
-      if (entry.isSymbolicLink()) {
-        real = assertInside(index.root, full, "Build file");
-        let stats: fs.Stats;
-        try {
-          stats = fs.statSync(real);
-        } catch {
+    let realDir: string;
+    try {
+      realDir = fs.realpathSync(dir);
+    } catch {
+      return;
+    }
+    if (visiting.has(realDir)) return;
+    visiting.add(realDir);
+    try {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        let isDir = entry.isDirectory();
+        let isFile = entry.isFile();
+        let real = full;
+        if (entry.isSymbolicLink()) {
+          real = assertInside(index.root, full, "Build file");
+          let stats: fs.Stats;
+          try {
+            stats = fs.statSync(real);
+          } catch {
+            continue;
+          }
+          isDir = stats.isDirectory();
+          isFile = stats.isFile();
+        }
+        if (isDir) {
+          visit(full);
           continue;
         }
-        isDir = stats.isDirectory();
-        isFile = stats.isFile();
+        if (!isFile || !entry.name.toLowerCase().endsWith(".html")) continue;
+        const htmlPath = entry.isSymbolicLink() ? real : assertInside(index.root, full, "Build file");
+        const html = fs.readFileSync(htmlPath, "utf8");
+        const document = parse(html);
+        const anchors = new Set<string>();
+        const title = { value: "" };
+        const redirect = { refresh: null as string | null, canonical: null as string | null };
+        collect(document, anchors, title, redirect);
+        const relative = path.relative(index.root, full).split(path.sep).join("/");
+        const record = { file: relative, anchors, title: title.value, redirectTo: pageRedirect(title.value, redirect) };
+        const lower = relative.toLowerCase();
+        if (lower === "index.html") addPage(index, "/", record);
+        if (lower.endsWith("/index.html")) {
+          addPage(index, `/${relative.slice(0, -"index.html".length)}`, record);
+        }
+        addPage(index, `/${relative}`, record);
+        if (lower.endsWith(".html") && lower !== "index.html") {
+          addPage(index, `/${relative.slice(0, -".html".length)}`, record);
+        }
       }
-      if (isDir) {
-        visit(full);
-        continue;
-      }
-      if (!isFile || !entry.name.toLowerCase().endsWith(".html")) continue;
-      const htmlPath = entry.isSymbolicLink() ? real : assertInside(index.root, full, "Build file");
-      const html = fs.readFileSync(htmlPath, "utf8");
-      const document = parse(html);
-      const anchors = new Set<string>();
-      const title = { value: "" };
-      const redirect = { refresh: null as string | null, canonical: null as string | null };
-      collect(document, anchors, title, redirect);
-      const relative = path.relative(index.root, full).split(path.sep).join("/");
-      const record = { file: relative, anchors, title: title.value, redirectTo: pageRedirect(title.value, redirect) };
-      const lower = relative.toLowerCase();
-      if (lower === "index.html") addPage(index, "/", record);
-      if (lower.endsWith("/index.html")) {
-        addPage(index, `/${relative.slice(0, -"index.html".length)}`, record);
-      }
-      addPage(index, `/${relative}`, record);
-      if (lower.endsWith(".html") && lower !== "index.html") {
-        addPage(index, `/${relative.slice(0, -".html".length)}`, record);
-      }
+    } finally {
+      visiting.delete(realDir);
     }
   };
   visit(index.root);

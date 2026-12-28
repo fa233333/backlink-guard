@@ -31,6 +31,9 @@ export function loadConfig(configPath: string): CheckConfig {
   try {
     raw = JSON.parse(fs.readFileSync(absolute, "utf8"));
   } catch (error) {
+    if (error instanceof SyntaxError) {
+      throw new GuardError(`Cannot read config ${configPath}: invalid JSON`);
+    }
     throw new GuardError(`Cannot read config ${configPath}: ${(error as Error).message}`);
   }
   if (!raw || typeof raw !== "object") throw new GuardError("Config must be a JSON object");

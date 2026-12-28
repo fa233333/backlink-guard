@@ -56,11 +56,25 @@ function normalizeRedirectKey(value: string): string {
   return `/${trimmed}`;
 }
 
-function siteRelativeRedirect(siteUrl: URL, rawPath: string): string | null {
+function hasParentSegment(rule: string): boolean {
+  const pathPart = rule.split(/[?#]/, 1)[0] ?? rule;
+  let decoded = pathPart;
+  try {
+    decoded = decodeURIComponent(pathPart);
+  } catch {
+    // Illegal encoding is reported when the redirect URL is parsed.
+  }
+  return decoded.split(/[/\\]/).includes("..");
+}
+
+function siteRelativeRedirect(siteUrl: URL, rawPath: string, allowUnprefixed: boolean): string | null {
   const pathName = rawPath.startsWith("/") ? rawPath : `/${rawPath}`;
   const inside = normalizeSitePath(siteUrl.pathname, pathName);
   if (inside !== null) return inside;
-  if (pathName.split("/").includes("..")) return null;
+  // A leading-slash target that omits the site prefix is site-relative.
+  // Do not apply that reading after `..` has already climbed out of the prefix:
+  // the URL parser removes the climb before this pathname is checked.
+  if (!allowUnprefixed || pathName.split("/").includes("..")) return null;
   return pathName;
 }
 
@@ -158,7 +172,7 @@ export function resolveReference(
         redirected,
       };
     }
-    const nextPath = siteRelativeRedirect(siteUrl, nextUrl.pathname);
+    const nextPath = siteRelativeRedirect(siteUrl, nextUrl.pathname, !hasParentSegment(rule));
     if (!nextPath) {
       return { state: "unknown", reason: "Redirect leaves the site root", hops, finalUrl: rule, redirected };
     }

@@ -252,6 +252,115 @@ describe("required edge cases", () => {
     }
   });
 
+  it("does not leak config file contents when JSON is invalid", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-cfg-leak-"));
+    fs.writeFileSync(path.join(dir, "config.json"), "SUPER_SECRET_VALUE_DO_NOT_LEAK");
+    fs.mkdirSync(path.join(dir, "base"));
+    fs.mkdirSync(path.join(dir, "head"));
+    try {
+      runCheck({
+        configPath: path.join(dir, "config.json"),
+        baseDir: path.join(dir, "base"),
+        headDir: path.join(dir, "head"),
+        now: "2026-12-28T00:00:00.000Z",
+      });
+      throw new Error("expected invalid config to fail");
+    } catch (error) {
+      expect((error as Error).message).toContain("invalid JSON");
+      expect((error as Error).message).not.toContain("SUPER_SECRET_VALUE_DO_NOT_LEAK");
+    }
+  });
+
+  it("rejects a parent-segment redirect that leaves the site prefix", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-dotdot-"));
+    fs.mkdirSync(path.join(dir, "guide"));
+    fs.writeFileSync(path.join(dir, "guide", "a.md"), "[x](https://docs.example.org/widget/old/)\n");
+    fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
+      site: "https://docs.example.org/widget/",
+      sources: [{ type: "markdown", id: "guide", root: "./guide" }],
+    }));
+    for (const side of ["base", "head"]) {
+      fs.mkdirSync(path.join(dir, side, "old"), { recursive: true });
+      fs.mkdirSync(path.join(dir, side, "new"), { recursive: true });
+      fs.writeFileSync(path.join(dir, side, "old", "index.html"), "<h1>old</h1>");
+      fs.writeFileSync(path.join(dir, side, "new", "index.html"), "<h1>new</h1>");
+    }
+    for (const target of ["../new/", "%2e%2e/new/"]) {
+      fs.writeFileSync(path.join(dir, "head", "redirects.json"), JSON.stringify({ "old/": target }));
+      const report = runCheck({
+        configPath: path.join(dir, "config.json"),
+        baseDir: path.join(dir, "base"),
+        headDir: path.join(dir, "head"),
+        now: "2026-12-28T00:00:00.000Z",
+      });
+      expect(report.findings[0]?.verdict).toBe("unknown");
+      expect(report.findings[0]?.head.reason).toBe("Redirect leaves the site root");
+      expect(report.findings[0]?.head.finalUrl).not.toBe("/new/");
+    }
+  });
+
+  it("follows a relative redirect that stays inside the site", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-dotdot-inside-"));
+    fs.mkdirSync(path.join(dir, "guide"));
+    fs.writeFileSync(path.join(dir, "guide", "a.md"), "[old](https://docs.example.org/widget/old/) and [moved](https://docs.example.org/widget/moved/)\n");
+    fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
+      site: "https://docs.example.org/widget/",
+      sources: [{ type: "markdown", id: "guide", root: "./guide" }],
+    }));
+    for (const side of ["base", "head"]) {
+      fs.mkdirSync(path.join(dir, side, "old"), { recursive: true });
+      fs.mkdirSync(path.join(dir, side, "new"), { recursive: true });
+      fs.mkdirSync(path.join(dir, side, "moved"), { recursive: true });
+      fs.mkdirSync(path.join(dir, side, "install"), { recursive: true });
+      fs.writeFileSync(path.join(dir, side, "new", "index.html"), "<h1 id='new'>New</h1>");
+      fs.writeFileSync(path.join(dir, side, "install", "index.html"), "<h1 id='install'>Install</h1>");
+    }
+    fs.writeFileSync(path.join(dir, "base", "old", "index.html"), "<h1>old</h1>");
+    fs.writeFileSync(path.join(dir, "base", "moved", "index.html"), "<h1>moved</h1>");
+    fs.writeFileSync(path.join(dir, "head", "old", "index.html"), `<!doctype html><title>Redirecting…</title>
+      <link rel="canonical" href="../new/">
+      <meta http-equiv="refresh" content="0; url=../new/">`);
+    fs.writeFileSync(path.join(dir, "head", "redirects.json"), JSON.stringify({
+      "moved/": "docs/../install/",
+    }));
+    const report = runCheck({
+      configPath: path.join(dir, "config.json"),
+      baseDir: path.join(dir, "base"),
+      headDir: path.join(dir, "head"),
+      now: "2026-12-28T00:00:00.000Z",
+    });
+    expect(report.summary.compatible).toBe(2);
+    expect(report.summary.newFailures).toBe(0);
+    expect(report.findings.every((finding) => finding.head.redirected)).toBe(true);
+  });
+
+  it("accepts a site-relative redirect that omits the site path prefix", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-unprefixed-"));
+    fs.mkdirSync(path.join(dir, "guide"));
+    fs.writeFileSync(path.join(dir, "guide", "a.md"), "[x](https://docs.example.org/widget/install.html)\n");
+    fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
+      site: "https://docs.example.org/widget/",
+      sources: [{ type: "markdown", id: "guide", root: "./guide" }],
+    }));
+    for (const side of ["base", "head"]) {
+      fs.mkdirSync(path.join(dir, side, "docs"), { recursive: true });
+      fs.writeFileSync(path.join(dir, side, "install.html"), "<h1>Install</h1>");
+      fs.writeFileSync(path.join(dir, side, "docs", "install.html"), "<h1>Install</h1>");
+    }
+    fs.writeFileSync(path.join(dir, "head", "redirects.json"), JSON.stringify({
+      "/install.html": "/docs/install.html",
+    }));
+    const report = runCheck({
+      configPath: path.join(dir, "config.json"),
+      baseDir: path.join(dir, "base"),
+      headDir: path.join(dir, "head"),
+      now: "2026-12-28T00:00:00.000Z",
+    });
+    expect(report.summary.compatible).toBe(1);
+    expect(report.findings[0]?.head.redirected).toBe(true);
+    expect(report.findings[0]?.head.finalUrl).toBe("/docs/install.html");
+  });
+
   it("indexes HTML pages reached through in-tree symlinks", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-symlink-"));
     fs.mkdirSync(path.join(dir, "guide"));
@@ -274,6 +383,53 @@ describe("required edge cases", () => {
       now: "2026-12-26T00:00:00.000Z",
     });
     expect(report.summary.compatible).toBe(2);
+    expect(report.summary.newFailures).toBe(0);
+  });
+
+  it("indexes a directory through both its path and an in-tree symlink", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-symlink-both-"));
+    fs.mkdirSync(path.join(dir, "guide"));
+    fs.writeFileSync(path.join(dir, "guide", "a.md"), "[real](https://docs.example.org/widget/real/page.html) and [alias](https://docs.example.org/widget/linked/page.html)\n");
+    fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
+      site: "https://docs.example.org/widget/",
+      sources: [{ type: "markdown", id: "guide", root: "./guide" }],
+    }));
+    for (const side of ["base", "head"]) {
+      fs.mkdirSync(path.join(dir, side, "real"), { recursive: true });
+      fs.writeFileSync(path.join(dir, side, "real", "page.html"), "<h1 id='page'>Page</h1>");
+      fs.symlinkSync(path.join(dir, side, "real"), path.join(dir, side, "linked"));
+    }
+    const report = runCheck({
+      configPath: path.join(dir, "config.json"),
+      baseDir: path.join(dir, "base"),
+      headDir: path.join(dir, "head"),
+      now: "2026-12-28T00:00:00.000Z",
+    });
+    expect(report.summary.compatible).toBe(2);
+    expect(report.summary.newFailures).toBe(0);
+    expect(report.findings.map((finding) => finding.verdict)).toEqual(["compatible", "compatible"]);
+  });
+
+  it("stops on a directory symlink cycle and still indexes that directory", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-symlink-cycle-"));
+    fs.mkdirSync(path.join(dir, "guide"));
+    fs.writeFileSync(path.join(dir, "guide", "a.md"), "[page](https://docs.example.org/widget/nested/page.html)\n");
+    fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
+      site: "https://docs.example.org/widget/",
+      sources: [{ type: "markdown", id: "guide", root: "./guide" }],
+    }));
+    for (const side of ["base", "head"]) {
+      fs.mkdirSync(path.join(dir, side, "nested"), { recursive: true });
+      fs.writeFileSync(path.join(dir, side, "nested", "page.html"), "<h1 id='page'>Page</h1>");
+      fs.symlinkSync("..", path.join(dir, side, "nested", "loop"));
+    }
+    const report = runCheck({
+      configPath: path.join(dir, "config.json"),
+      baseDir: path.join(dir, "base"),
+      headDir: path.join(dir, "head"),
+      now: "2026-12-28T00:00:00.000Z",
+    });
+    expect(report.summary.compatible).toBe(1);
     expect(report.summary.newFailures).toBe(0);
   });
 
