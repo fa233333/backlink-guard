@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { runCheck, exitCodeFor } from "./check.js";
+import { runCheck, exitCodeFor, parseFailOn } from "./check.js";
 import { renderMarkdown, renderSummary, writeReport } from "./report.js";
 
 function input(name: string): string {
@@ -21,6 +21,7 @@ async function main(): Promise<void> {
     console.error("base, head, and config are required");
     process.exit(2);
   }
+  const failOnNew = parseFailOn(failOn);
   const out = path.resolve("backlink-guard-report");
   const report = runCheck({ configPath: path.resolve(config), baseDir: path.resolve(base), headDir: path.resolve(head) });
   const written = writeReport(report, out);
@@ -29,7 +30,7 @@ async function main(): Promise<void> {
   console.log(renderSummary(report));
   setOutput("new-failures", String(report.summary.newFailures));
   setOutput("report-path", written.jsonPath);
-  process.exit(exitCodeFor(report, failOn === "new"));
+  process.exit(exitCodeFor(report, failOnNew));
 }
 
 main().catch((error: unknown) => {

@@ -23,4 +23,26 @@ describe("cli exit codes", () => {
     const result = cli(["check", "--config", "missing.json", "--base", "examples/demo/base", "--head", "examples/demo/head", "--out", "report/cli-missing"]);
     expect(result.status).toBe(2);
   });
+
+  it("returns 2 when --fail-on is not new", () => {
+    const result = cli(["check", "--config", "examples/demo/config.json", "--base", "examples/demo/base", "--head", "examples/demo/head", "--out", "report/cli-bad-failon", "--fail-on", "yes"]);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('fail-on must be "new" or empty');
+  });
+
+  it("returns 2 when the Action fail-on input is not new", () => {
+    const result = spawnSync(process.execPath, ["dist/action.js"], {
+      cwd: root,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        INPUT_BASE: "examples/demo/base",
+        INPUT_HEAD: "examples/demo/head",
+        INPUT_CONFIG: "examples/demo/config.json",
+        "INPUT_FAIL-ON": "true",
+      },
+    });
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('fail-on must be "new" or empty');
+  });
 });

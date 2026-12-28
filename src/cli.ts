@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import path from "node:path";
-import { runCheck, exitCodeFor } from "./check.js";
+import { runCheck, exitCodeFor, parseFailOn } from "./check.js";
 import { renderSummary, writeReport } from "./report.js";
 import { collectGitHub } from "./collect.js";
 import { GuardError } from "./types.js";
@@ -13,7 +13,8 @@ function arg(flag: string): string | undefined {
 
 function fail(error: unknown): never {
   const message = error instanceof Error ? error.message : String(error);
-  console.error(message.replace(process.env.GITHUB_TOKEN ?? "___no_token___", "[redacted]"));
+  const token = process.env.GITHUB_TOKEN;
+  console.error(token ? message.replaceAll(token, "[redacted]") : message);
   process.exit(2);
 }
 
@@ -24,7 +25,12 @@ async function main(): Promise<void> {
     const base = arg("--base");
     const head = arg("--head");
     const out = arg("--out") ?? "report";
-    const failOn = arg("--fail-on");
+    const failOnIndex = process.argv.indexOf("--fail-on");
+    const failOn = failOnIndex === -1 ? undefined : process.argv[failOnIndex + 1];
+    if (failOnIndex !== -1 && (!failOn || failOn.startsWith("--"))) {
+      throw new GuardError('check --fail-on requires "new"');
+    }
+    const failOnNew = parseFailOn(failOn);
     if (!config || !base || !head) throw new GuardError("check requires --config, --base, and --head");
     const report = runCheck({
       configPath: path.resolve(config),
@@ -34,7 +40,7 @@ async function main(): Promise<void> {
     const written = writeReport(report, path.resolve(out));
     console.log(renderSummary(report));
     console.log(`Wrote ${written.jsonPath}`);
-    process.exit(exitCodeFor(report, failOn === "new"));
+    process.exit(exitCodeFor(report, failOnNew));
   }
   if (command === "collect") {
     const repo = arg("--repo");

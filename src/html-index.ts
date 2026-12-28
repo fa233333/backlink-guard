@@ -83,25 +83,40 @@ export function buildIndex(root: string): SiteIndex {
     throw new GuardError(`Build directory is missing: ${root}`);
   }
   const index: SiteIndex = { root: fs.realpathSync(root), pages: new Map() };
+  const seenDirs = new Set<string>();
   const visit = (dir: string) => {
+    const realDir = fs.realpathSync(dir);
+    if (seenDirs.has(realDir)) return;
+    seenDirs.add(realDir);
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);
+      let isDir = entry.isDirectory();
+      let isFile = entry.isFile();
+      let real = full;
       if (entry.isSymbolicLink()) {
-        assertInside(index.root, full, "Build file");
+        real = assertInside(index.root, full, "Build file");
+        let stats: fs.Stats;
+        try {
+          stats = fs.statSync(real);
+        } catch {
+          continue;
+        }
+        isDir = stats.isDirectory();
+        isFile = stats.isFile();
       }
-      if (entry.isDirectory()) {
+      if (isDir) {
         visit(full);
         continue;
       }
-      if (!entry.isFile() || !entry.name.endsWith(".html")) continue;
-      const real = assertInside(index.root, full, "Build file");
-      const html = fs.readFileSync(real, "utf8");
+      if (!isFile || !entry.name.endsWith(".html")) continue;
+      const htmlPath = entry.isSymbolicLink() ? real : assertInside(index.root, full, "Build file");
+      const html = fs.readFileSync(htmlPath, "utf8");
       const document = parse(html);
       const anchors = new Set<string>();
       const title = { value: "" };
       const redirect = { refresh: null as string | null, canonical: null as string | null };
       collect(document, anchors, title, redirect);
-      const relative = path.relative(index.root, real).split(path.sep).join("/");
+      const relative = path.relative(index.root, full).split(path.sep).join("/");
       const record = { file: relative, anchors, title: title.value, redirectTo: pageRedirect(title.value, redirect) };
       if (relative === "index.html") addPage(index, "/", record);
       if (relative.endsWith("/index.html")) {

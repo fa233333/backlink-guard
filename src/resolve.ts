@@ -11,14 +11,34 @@ export interface RedirectMap {
   file: string | null;
 }
 
+function staysInside(root: string, candidate: string): boolean {
+  const resolvedRoot = path.resolve(root);
+  const resolved = path.resolve(candidate);
+  return resolved === resolvedRoot || resolved.startsWith(resolvedRoot + path.sep);
+}
+
 export function loadRedirects(buildRoot: string, configuredName: string | null): RedirectMap {
-  const file = path.join(buildRoot, configuredName ?? "redirects.json");
+  const name = configuredName ?? "redirects.json";
+  const file = path.resolve(buildRoot, name);
+  if (!staysInside(buildRoot, file)) {
+    throw new GuardError(`Redirect file escapes the build directory: ${name}`);
+  }
   if (!fs.existsSync(file)) return { rules: new Map(), file: null };
+  let realFile: string;
+  try {
+    realFile = fs.realpathSync(file);
+  } catch (error) {
+    throw new GuardError(`Cannot read redirects ${name}: ${(error as Error).message}`);
+  }
+  const realRoot = fs.realpathSync(buildRoot);
+  if (!staysInside(realRoot, realFile)) {
+    throw new GuardError(`Redirect file escapes the build directory: ${name}`);
+  }
   let raw: unknown;
   try {
-    raw = JSON.parse(fs.readFileSync(file, "utf8"));
-  } catch (error) {
-    throw new GuardError(`Cannot read redirects ${file}: ${(error as Error).message}`);
+    raw = JSON.parse(fs.readFileSync(realFile, "utf8"));
+  } catch {
+    throw new GuardError(`Cannot read redirects ${name}: invalid JSON`);
   }
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     throw new GuardError("redirects.json must be an object");
@@ -113,11 +133,26 @@ export function resolveReference(
     } catch {
       return { state: "unknown", reason: "Redirect target is not a valid URL", hops, finalUrl: null, redirected };
     }
-    if (/^https?:\/\//i.test(rule) && !isInsideSite(siteUrl, nextUrl)) {
+    if (nextUrl.protocol !== "http:" && nextUrl.protocol !== "https:") {
+      hops.push(rule);
+      return { state: "unknown", reason: "Redirect target is not a valid URL", hops, finalUrl: rule, redirected };
+    }
+    if (nextUrl.origin !== siteUrl.origin) {
       hops.push(rule);
       return {
         state: "unknown",
-        reason: nextUrl.origin !== siteUrl.origin ? "Cross-site redirect is not verified" : "Redirect leaves the site root",
+        reason: "Cross-site redirect is not verified",
+        hops,
+        finalUrl: rule,
+        redirected,
+      };
+    }
+    const absoluteRule = /^https?:\/\//i.test(rule) || rule.startsWith("//") || rule.startsWith("\\\\");
+    if (absoluteRule && !isInsideSite(siteUrl, nextUrl)) {
+      hops.push(rule);
+      return {
+        state: "unknown",
+        reason: "Redirect leaves the site root",
         hops,
         finalUrl: rule,
         redirected,

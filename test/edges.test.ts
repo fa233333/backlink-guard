@@ -153,4 +153,166 @@ describe("required edge cases", () => {
     expect(report.summary.compatible).toBe(2);
     expect(report.findings.every((finding) => finding.head.redirected)).toBe(true);
   });
+
+  it("treats a protocol-relative redirect as an unverified cross-site hop", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-proto-"));
+    fs.mkdirSync(path.join(dir, "guide"));
+    fs.writeFileSync(path.join(dir, "guide", "a.md"), "[x](https://docs.example.org/widget/old/)\n");
+    fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
+      site: "https://docs.example.org/widget/",
+      sources: [{ type: "markdown", id: "guide", root: "./guide" }],
+    }));
+    for (const side of ["base", "head"]) {
+      fs.mkdirSync(path.join(dir, side, "x"), { recursive: true });
+      fs.writeFileSync(path.join(dir, side, "old.html"), "<h1>old</h1>");
+      fs.writeFileSync(path.join(dir, side, "x", "index.html"), "<h1>x</h1>");
+    }
+    fs.writeFileSync(path.join(dir, "head", "redirects.json"), JSON.stringify({
+      "old/": "//evil.example/widget/x/",
+    }));
+    const report = runCheck({
+      configPath: path.join(dir, "config.json"),
+      baseDir: path.join(dir, "base"),
+      headDir: path.join(dir, "head"),
+      now: "2026-12-26T00:00:00.000Z",
+    });
+    expect(report.findings[0]?.verdict).toBe("unknown");
+    expect(report.findings[0]?.head.reason).toBe("Cross-site redirect is not verified");
+  });
+
+  it("refuses a redirects path that escapes the build directory", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-escape-"));
+    fs.writeFileSync(path.join(dir, "outside.json"), JSON.stringify({ "install/": "gone/" }));
+    fs.mkdirSync(path.join(dir, "guide"));
+    fs.writeFileSync(path.join(dir, "guide", "a.md"), "[x](https://docs.example.org/widget/install/)\n");
+    fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
+      site: "https://docs.example.org/widget/",
+      sources: [{ type: "markdown", id: "guide", root: "./guide" }],
+      redirects: "../outside.json",
+    }));
+    for (const side of ["base", "head"]) {
+      fs.mkdirSync(path.join(dir, side, "install"), { recursive: true });
+      fs.writeFileSync(path.join(dir, side, "install", "index.html"), "<h1>Install</h1>");
+    }
+    expect(() => runCheck({
+      configPath: path.join(dir, "config.json"),
+      baseDir: path.join(dir, "base"),
+      headDir: path.join(dir, "head"),
+      now: "2026-12-26T00:00:00.000Z",
+    })).toThrow(/escapes the build directory/);
+  });
+
+  it("refuses a redirects symlink that escapes the build directory", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-rlink-"));
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "blg-secret-"));
+    fs.writeFileSync(path.join(outside, "secret.json"), JSON.stringify({ token: "SUPER_SECRET_VALUE_DO_NOT_LEAK" }));
+    fs.mkdirSync(path.join(dir, "guide"));
+    fs.writeFileSync(path.join(dir, "guide", "a.md"), "[x](https://docs.example.org/widget/install/)\n");
+    fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
+      site: "https://docs.example.org/widget/",
+      sources: [{ type: "markdown", id: "guide", root: "./guide" }],
+    }));
+    for (const side of ["base", "head"]) {
+      fs.mkdirSync(path.join(dir, side, "install"), { recursive: true });
+      fs.writeFileSync(path.join(dir, side, "install", "index.html"), "<h1>Install</h1>");
+    }
+    fs.symlinkSync(path.join(outside, "secret.json"), path.join(dir, "head", "redirects.json"));
+    expect(() => runCheck({
+      configPath: path.join(dir, "config.json"),
+      baseDir: path.join(dir, "base"),
+      headDir: path.join(dir, "head"),
+      now: "2026-12-26T00:00:00.000Z",
+    })).toThrow(/escapes/);
+  });
+
+  it("does not leak redirect file contents when JSON is invalid", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-leak-"));
+    fs.mkdirSync(path.join(dir, "guide"));
+    fs.writeFileSync(path.join(dir, "guide", "a.md"), "[x](https://docs.example.org/widget/install/)\n");
+    fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
+      site: "https://docs.example.org/widget/",
+      sources: [{ type: "markdown", id: "guide", root: "./guide" }],
+    }));
+    for (const side of ["base", "head"]) {
+      fs.mkdirSync(path.join(dir, side, "install"), { recursive: true });
+      fs.writeFileSync(path.join(dir, side, "install", "index.html"), "<h1>Install</h1>");
+    }
+    fs.writeFileSync(path.join(dir, "head", "redirects.json"), "SUPER_SECRET_VALUE_DO_NOT_LEAK");
+    try {
+      runCheck({
+        configPath: path.join(dir, "config.json"),
+        baseDir: path.join(dir, "base"),
+        headDir: path.join(dir, "head"),
+        now: "2026-12-26T00:00:00.000Z",
+      });
+      throw new Error("expected invalid redirects to fail");
+    } catch (error) {
+      expect((error as Error).message).toContain("invalid JSON");
+      expect((error as Error).message).not.toContain("SUPER_SECRET_VALUE_DO_NOT_LEAK");
+    }
+  });
+
+  it("indexes HTML pages reached through in-tree symlinks", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-symlink-"));
+    fs.mkdirSync(path.join(dir, "guide"));
+    fs.writeFileSync(path.join(dir, "guide", "a.md"), "[file](https://docs.example.org/widget/alias.html) and [dir](https://docs.example.org/widget/linked/)\n");
+    fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
+      site: "https://docs.example.org/widget/",
+      sources: [{ type: "markdown", id: "guide", root: "./guide" }],
+    }));
+    for (const side of ["base", "head"]) {
+      fs.mkdirSync(path.join(dir, side, "real"), { recursive: true });
+      fs.writeFileSync(path.join(dir, side, "real", "page.html"), "<h1 id='page'>Page</h1>");
+      fs.writeFileSync(path.join(dir, side, "real", "index.html"), "<h1 id='dir'>Dir</h1>");
+      fs.symlinkSync(path.join(dir, side, "real", "page.html"), path.join(dir, side, "alias.html"));
+      fs.symlinkSync(path.join(dir, side, "real"), path.join(dir, side, "linked"));
+    }
+    const report = runCheck({
+      configPath: path.join(dir, "config.json"),
+      baseDir: path.join(dir, "base"),
+      headDir: path.join(dir, "head"),
+      now: "2026-12-26T00:00:00.000Z",
+    });
+    expect(report.summary.compatible).toBe(2);
+    expect(report.summary.newFailures).toBe(0);
+  });
+
+  it("reads an in-tree Markdown symlink and skips one that escapes", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-mdlink-"));
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "blg-mdout-"));
+    fs.mkdirSync(path.join(dir, "guide"));
+    fs.writeFileSync(path.join(dir, "guide", "real.md"), "[x](https://docs.example.org/widget/install/)\n");
+    fs.symlinkSync(path.join(dir, "guide", "real.md"), path.join(dir, "guide", "alias.md"));
+    fs.writeFileSync(path.join(outside, "secret.md"), "[x](https://docs.example.org/widget/secret/)\n");
+    fs.symlinkSync(path.join(outside, "secret.md"), path.join(dir, "guide", "leak.md"));
+    fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
+      site: "https://docs.example.org/widget/",
+      sources: [{ type: "markdown", id: "guide", root: "./guide" }],
+    }));
+    for (const side of ["base", "head"]) {
+      fs.mkdirSync(path.join(dir, side, "install"), { recursive: true });
+      fs.writeFileSync(path.join(dir, side, "install", "index.html"), "<h1>Install</h1>");
+    }
+    const report = runCheck({
+      configPath: path.join(dir, "config.json"),
+      baseDir: path.join(dir, "base"),
+      headDir: path.join(dir, "head"),
+      now: "2026-12-26T00:00:00.000Z",
+    });
+    expect(report.summary.references).toBe(2);
+    expect(report.coverage.sources[0]?.skipped).toBe(1);
+    expect(report.findings.some((finding) => finding.target.includes("/secret/"))).toBe(false);
+  });
+
+  it("fills a missing GitHub html_url so the snapshot stays readable", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-nourl-"));
+    const fetchImpl: typeof fetch = async (input) => {
+      if (String(input).includes("/comments")) return new Response("[]", { status: 200 });
+      return new Response(JSON.stringify([{ number: 4, body: "no url" }]), { status: 200 });
+    };
+    const outFile = path.join(dir, "out.jsonl");
+    await collectGitHub({ repo: "acme/widget", outFile, limit: 10, fetchImpl });
+    const row = JSON.parse(fs.readFileSync(outFile, "utf8")) as { url: string };
+    expect(row.url).toBe("https://github.com/acme/widget/issues/4");
+  });
 });

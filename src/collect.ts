@@ -69,7 +69,7 @@ function readExistingIds(outFile: string): Set<string> {
 }
 
 function appendRecord(outFile: string, seen: Set<string>, record: { id: string; url: string | undefined; kind: string; body: string }): boolean {
-  if (seen.has(record.id)) return false;
+  if (!record.url || seen.has(record.id)) return false;
   fs.appendFileSync(outFile, `${JSON.stringify(record)}\n`);
   seen.add(record.id);
   return true;
@@ -116,7 +116,7 @@ export async function collectGitHub(options: CollectOptions): Promise<{ written:
       const issueId = `${options.repo}#${item.number}`;
       if (appendRecord(options.outFile, seen, {
         id: issueId,
-        url: item.html_url,
+        url: item.html_url ?? (item.number != null ? `https://github.com/${options.repo}/issues/${item.number}` : undefined),
         kind: item.pull_request ? "pull" : "issue",
         body: item.body ?? "",
       })) {
@@ -144,7 +144,7 @@ export async function collectGitHub(options: CollectOptions): Promise<{ written:
           const commentId = `${options.repo}#${item.number}/comment-${comment.id}`;
           if (appendRecord(options.outFile, seen, {
             id: commentId,
-            url: comment.html_url,
+            url: comment.html_url ?? (comment.id != null ? `https://github.com/${options.repo}/issues/${item.number}#issuecomment-${comment.id}` : undefined),
             kind: "comment",
             body: comment.body ?? "",
           })) {

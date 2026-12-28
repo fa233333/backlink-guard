@@ -52,6 +52,16 @@ describe("demo fixture", () => {
     });
     expect(refs).toEqual([]);
   });
+
+  it("extracts HTML hrefs and still ignores HTML inside code", () => {
+    const refs = extractMarkdown('See <a href="https://docs.example.org/widget/install/">install</a>.\n\n```html\n<a href="https://docs.example.org/widget/faq/">faq</a>\n```\n', {
+      sourceId: "x",
+      sourceUrl: "x",
+      file: "x.md",
+      kind: "markdown",
+    });
+    expect(refs.map((ref) => ref.target)).toEqual(["https://docs.example.org/widget/install/"]);
+  });
 });
 
 describe("boundaries and failures", () => {

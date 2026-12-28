@@ -7,6 +7,7 @@ const KINDS = new Set(["issue", "pull", "comment", "tutorial", "jsonl"]);
 
 export function readJsonl(file: string, sourceId: string): { references: Reference[]; skipped: number } {
   if (!fs.existsSync(file)) throw new GuardError(`JSONL source ${sourceId} is missing: ${file}`);
+  if (!fs.statSync(file).isFile()) throw new GuardError(`JSONL source ${sourceId} is not a file: ${file}`);
   const lines = fs.readFileSync(file, "utf8").split(/\r?\n/);
   const references: Reference[] = [];
   let skipped = 0;

@@ -3,9 +3,32 @@ import path from "node:path";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
+import { parseFragment, type DefaultTreeAdapterMap } from "parse5";
 import type { Nodes } from "mdast";
 import type { Reference } from "./types.js";
 import { GuardError } from "./types.js";
+
+type HtmlNode = DefaultTreeAdapterMap["node"];
+type HtmlElement = DefaultTreeAdapterMap["element"];
+
+function isHtmlElement(node: HtmlNode): node is HtmlElement {
+  return "tagName" in node;
+}
+
+function extractHtmlHrefs(html: string): string[] {
+  const hrefs: string[] = [];
+  const visit = (node: HtmlNode) => {
+    if (isHtmlElement(node) && (node.tagName === "a" || node.tagName === "area")) {
+      const href = node.attrs.find((item) => item.name === "href")?.value;
+      if (href) hrefs.push(href);
+    }
+    if ("childNodes" in node) {
+      for (const child of node.childNodes) visit(child);
+    }
+  };
+  visit(parseFragment(html));
+  return hrefs;
+}
 
 const BARE_URL = /https?:\/\/[^\s<>"'`]+/g;
 
@@ -30,9 +53,13 @@ export function extractMarkdown(text: string, meta: Omit<Reference, "line" | "co
     refs.push({ ...meta, target: url, line, column });
   };
   const visit = (node: Nodes, insideLink: boolean) => {
-    if (node.type === "code" || node.type === "inlineCode" || node.type === "html") return;
+    if (node.type === "code" || node.type === "inlineCode") return;
     const line = node.position?.start.line ?? 1;
     const column = node.position?.start.column ?? 1;
+    if (node.type === "html") {
+      for (const href of extractHtmlHrefs(node.value)) push(href, line, column);
+      return;
+    }
     if (node.type === "link" && node.url) push(node.url, line, column);
     if (node.type === "linkReference") {
       const url = definitions.get(node.identifier);
@@ -54,14 +81,27 @@ export function extractMarkdown(text: string, meta: Omit<Reference, "line" | "co
 
 export function readMarkdownTree(root: string, sourceId: string): { references: Reference[]; skipped: number } {
   if (!fs.existsSync(root)) throw new GuardError(`Markdown source ${sourceId} is missing: ${root}`);
+  if (!fs.statSync(root).isDirectory()) throw new GuardError(`Markdown source ${sourceId} is not a directory: ${root}`);
   const references: Reference[] = [];
   let skipped = 0;
   const files: string[] = [];
+  const rootReal = fs.realpathSync(root);
   const visit = (dir: string) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);
       if (entry.isSymbolicLink()) {
-        skipped += 1;
+        try {
+          const real = fs.realpathSync(full);
+          if (real !== rootReal && !real.startsWith(rootReal + path.sep)) {
+            skipped += 1;
+            continue;
+          }
+          const stats = fs.statSync(real);
+          if (stats.isFile() && entry.name.endsWith(".md")) files.push(full);
+          else skipped += 1;
+        } catch {
+          skipped += 1;
+        }
         continue;
       }
       if (entry.isDirectory()) visit(full);

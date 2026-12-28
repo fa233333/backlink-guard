@@ -17,7 +17,7 @@ npm run demo
 To run the CLI from a checkout of this repository:
 
 ```bash
-npx --yes github:fa233333/backlink-guard#v0.1.1 check --config examples/demo/config.json --base examples/demo/base --head examples/demo/head --out report
+npx --yes github:fa233333/backlink-guard#v0.1.2 check --config examples/demo/config.json --base examples/demo/base --head examples/demo/head --out report
 ```
 
 The demo compares the offline fixture in `examples/demo`. The numbers below are example data computed by the checker: 7 references, 6 unique targets, and 3 new failures before the compatibility fixes.
@@ -49,7 +49,7 @@ permissions:
 
 steps:
   - uses: actions/checkout@v7
-  - uses: fa233333/backlink-guard@v0.1.1
+  - uses: fa233333/backlink-guard@v0.1.2
     with:
       base: ../base-site
       head: ../head-site
@@ -57,7 +57,7 @@ steps:
       fail-on: new
 ```
 
-The Action installs its own dependencies, writes `backlink-guard-report/`, and sets `new-failures` and `report-path`. Collection stays a separate command and is not part of a pull request check.
+The Action installs its own dependencies, writes `backlink-guard-report/`, and sets `new-failures` and `report-path`. `fail-on` accepts `new` or an empty value. Collection stays a separate command and is not part of a pull request check.
 
 ## Collect GitHub discussions
 
@@ -69,7 +69,7 @@ The collector reads public issues, pull requests, and ordinary comments. It pagi
 
 ## What it checks
 
-- Markdown links, reference links, autolinks, and bare URLs, excluding code.
+- Markdown links, reference links, autolinks, HTML `href`s, and bare URLs, excluding code.
 - JSONL records for issues, pull requests, comments, and tutorials.
 - HTML `id` and legacy `a[name]` anchors.
 - Optional `redirects.json` rules, followed for at most 8 hops. These rules are not verified on the live site.

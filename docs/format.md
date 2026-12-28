@@ -16,4 +16,4 @@ Exit codes:
 
 - `0` when the check completes and no blocking rule fires
 - `1` when `--fail-on new` finds a new failure
-- `2` when config, input, or collection fails
+- `2` when config, input, `fail-on`, or collection fails
