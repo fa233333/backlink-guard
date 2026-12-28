@@ -2,7 +2,7 @@
 
 ## Config
 
-`site` is the documentation root URL. `sources` contains `markdown` roots or `jsonl` files. `redirects` names the optional redirect file inside each build directory.
+`site` is the documentation root URL. It must be an `http` or `https` URL without credentials. `sources` contains `markdown` roots or `jsonl` files, and each source `id` must be unique. Markdown roots include `.md` and `.markdown` files and skip `node_modules` and `.git`. `redirects` names the optional redirect file inside each build directory. The path must stay inside that directory.
 
 ## JSONL
 

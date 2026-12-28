@@ -108,7 +108,7 @@ export function buildIndex(root: string): SiteIndex {
         visit(full);
         continue;
       }
-      if (!isFile || !entry.name.endsWith(".html")) continue;
+      if (!isFile || !entry.name.toLowerCase().endsWith(".html")) continue;
       const htmlPath = entry.isSymbolicLink() ? real : assertInside(index.root, full, "Build file");
       const html = fs.readFileSync(htmlPath, "utf8");
       const document = parse(html);
@@ -118,12 +118,13 @@ export function buildIndex(root: string): SiteIndex {
       collect(document, anchors, title, redirect);
       const relative = path.relative(index.root, full).split(path.sep).join("/");
       const record = { file: relative, anchors, title: title.value, redirectTo: pageRedirect(title.value, redirect) };
-      if (relative === "index.html") addPage(index, "/", record);
-      if (relative.endsWith("/index.html")) {
+      const lower = relative.toLowerCase();
+      if (lower === "index.html") addPage(index, "/", record);
+      if (lower.endsWith("/index.html")) {
         addPage(index, `/${relative.slice(0, -"index.html".length)}`, record);
       }
       addPage(index, `/${relative}`, record);
-      if (relative.endsWith(".html") && relative !== "index.html") {
+      if (lower.endsWith(".html") && lower !== "index.html") {
         addPage(index, `/${relative.slice(0, -".html".length)}`, record);
       }
     }

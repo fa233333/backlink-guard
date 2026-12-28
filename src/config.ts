@@ -45,14 +45,20 @@ export function loadConfig(configPath: string): CheckConfig {
   if (siteUrl.protocol !== "http:" && siteUrl.protocol !== "https:") {
     throw new GuardError("Config site must use http or https");
   }
+  if (siteUrl.username || siteUrl.password) {
+    throw new GuardError("Config site must not include credentials");
+  }
   if (!Array.isArray(config.sources) || config.sources.length === 0) {
     throw new GuardError("Config sources must be a non-empty array");
   }
   const configDir = path.dirname(absolute);
+  const seenIds = new Set<string>();
   const sources: SourceConfig[] = config.sources.map((item, index) => {
     if (!item || typeof item !== "object") throw new GuardError(`Source ${index} must be an object`);
     const source = item as Record<string, unknown>;
     if (typeof source.id !== "string" || !source.id) throw new GuardError(`Source ${index} needs an id`);
+    if (seenIds.has(source.id)) throw new GuardError(`Duplicate source id ${source.id}`);
+    seenIds.add(source.id);
     if (source.type === "markdown") {
       if (typeof source.root !== "string") throw new GuardError(`Source ${source.id} needs root`);
       return { type: "markdown", id: source.id, root: resolveFrom(configDir, source.root) };
@@ -63,6 +69,12 @@ export function loadConfig(configPath: string): CheckConfig {
     }
     throw new GuardError(`Source ${source.id} has unsupported type`);
   });
+  if (config.redirects !== undefined && typeof config.redirects !== "string") {
+    throw new GuardError("Config redirects must be a string");
+  }
   const redirects = typeof config.redirects === "string" ? config.redirects : null;
+  if (redirects !== null && !redirects.trim()) {
+    throw new GuardError("Config redirects must be a non-empty relative path");
+  }
   return { site: config.site, siteUrl, sources, redirects, configDir };
 }

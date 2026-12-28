@@ -169,9 +169,11 @@ export function resolveReference(
       return { state: "unknown", reason: "Redirect loop", hops, finalUrl: null, redirected };
     }
     seen.add(sitePath);
-    if (hop === 7) {
-      return { state: "unknown", reason: "Redirect chain exceeds 8 hops", hops, finalUrl: null, redirected };
-    }
+  }
+
+  const pendingRule = redirectRule(redirects.rules, sitePath, siteUrl) ?? lookupPage(index, sitePath).page?.redirectTo;
+  if (pendingRule) {
+    return { state: "unknown", reason: "Redirect chain exceeds 8 hops", hops, finalUrl: null, redirected };
   }
 
   const found = lookupPage(index, sitePath);
