@@ -153,4 +153,152 @@ describe("required edge cases", () => {
     expect(report.summary.compatible).toBe(2);
     expect(report.findings.every((finding) => finding.head.redirected)).toBe(true);
   });
+
+  it("follows an 8-hop redirect chain and rejects a ninth hop", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-hops-"));
+    fs.mkdirSync(path.join(dir, "guide"));
+    fs.writeFileSync(path.join(dir, "guide", "a.md"), "[x](https://docs.example.org/widget/h0/)\n");
+    fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
+      site: "https://docs.example.org/widget/",
+      sources: [{ type: "markdown", id: "guide", root: "./guide" }],
+    }));
+    const writeChain = (side: string, hops: number) => {
+      const rules: Record<string, string> = {};
+      for (let index = 0; index < hops; index += 1) rules[`h${index}/`] = `h${index + 1}/`;
+      fs.mkdirSync(path.join(dir, side, `h${hops}`), { recursive: true });
+      fs.writeFileSync(path.join(dir, side, `h${hops}`, "index.html"), "<h1>ok</h1>");
+      fs.writeFileSync(path.join(dir, side, "redirects.json"), JSON.stringify(rules));
+    };
+    writeChain("base", 8);
+    writeChain("head", 8);
+    const allowed = runCheck({
+      configPath: path.join(dir, "config.json"),
+      baseDir: path.join(dir, "base"),
+      headDir: path.join(dir, "head"),
+      now: "2026-12-26T00:00:00.000Z",
+    });
+    expect(allowed.findings[0]?.base.state).toBe("valid");
+    expect(allowed.summary.compatible).toBe(1);
+
+    writeChain("head", 9);
+    const blocked = runCheck({
+      configPath: path.join(dir, "config.json"),
+      baseDir: path.join(dir, "base"),
+      headDir: path.join(dir, "head"),
+      now: "2026-12-26T00:00:00.000Z",
+    });
+    expect(blocked.findings[0]?.head.state).toBe("unknown");
+    expect(blocked.findings[0]?.head.reason).toBe("Redirect chain exceeds 8 hops");
+    expect(blocked.summary.unknown).toBe(1);
+  });
+
+  it("rejects a redirects path that escapes the build directory", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-redir-escape-"));
+    fs.mkdirSync(path.join(dir, "guide"));
+    fs.writeFileSync(path.join(dir, "guide", "a.md"), "[x](https://docs.example.org/widget/install/)\n");
+    fs.writeFileSync(path.join(dir, "outside.json"), JSON.stringify({ "install/": "start/" }));
+    fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
+      site: "https://docs.example.org/widget/",
+      sources: [{ type: "markdown", id: "guide", root: "./guide" }],
+      redirects: "../outside.json",
+    }));
+    for (const side of ["base", "head"]) {
+      fs.mkdirSync(path.join(dir, side, "install"), { recursive: true });
+      fs.writeFileSync(path.join(dir, side, "install", "index.html"), "<h1>i</h1>");
+    }
+    expect(() => runCheck({
+      configPath: path.join(dir, "config.json"),
+      baseDir: path.join(dir, "base"),
+      headDir: path.join(dir, "head"),
+    })).toThrow("redirects path escapes the build directory");
+  });
+
+  it("indexes HTML files and directories reached through in-tree symlinks", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-symlink-"));
+    fs.mkdirSync(path.join(dir, "guide"));
+    fs.writeFileSync(path.join(dir, "guide", "a.md"), "[dir](https://docs.example.org/widget/install/) [file](https://docs.example.org/widget/about.html)\n");
+    fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
+      site: "https://docs.example.org/widget/",
+      sources: [{ type: "markdown", id: "guide", root: "./guide" }],
+    }));
+    for (const side of ["base", "head"]) {
+      fs.mkdirSync(path.join(dir, side, "real", "install"), { recursive: true });
+      fs.writeFileSync(path.join(dir, side, "real", "install", "index.html"), "<h1 id='install'>Install</h1>");
+      fs.writeFileSync(path.join(dir, side, "real-about.html"), "<h1>About</h1>");
+      fs.symlinkSync(path.join("real", "install"), path.join(dir, side, "install"));
+      fs.symlinkSync("real-about.html", path.join(dir, side, "about.html"));
+    }
+    const report = runCheck({
+      configPath: path.join(dir, "config.json"),
+      baseDir: path.join(dir, "base"),
+      headDir: path.join(dir, "head"),
+      now: "2026-12-26T00:00:00.000Z",
+    });
+    expect(report.summary.compatible).toBe(2);
+    expect(report.summary.newFailures).toBe(0);
+  });
+
+  it("rejects site credentials, duplicate source ids, and a Markdown root that is a file", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-config-"));
+    fs.writeFileSync(path.join(dir, "empty.jsonl"), "");
+    fs.writeFileSync(path.join(dir, "guide.md"), "[x](https://docs.example.org/widget/)\n");
+    fs.writeFileSync(path.join(dir, "creds.json"), JSON.stringify({
+      site: "https://user:secret@docs.example.org/widget/",
+      sources: [{ type: "jsonl", id: "empty", file: "./empty.jsonl" }],
+    }));
+    fs.writeFileSync(path.join(dir, "dup.json"), JSON.stringify({
+      site: "https://docs.example.org/widget/",
+      sources: [
+        { type: "jsonl", id: "same", file: "./empty.jsonl" },
+        { type: "jsonl", id: "same", file: "./empty.jsonl" },
+      ],
+    }));
+    fs.writeFileSync(path.join(dir, "file-root.json"), JSON.stringify({
+      site: "https://docs.example.org/widget/",
+      sources: [{ type: "markdown", id: "guide", root: "./guide.md" }],
+    }));
+    fs.mkdirSync(path.join(dir, "base"));
+    fs.mkdirSync(path.join(dir, "head"));
+    const options = { baseDir: path.join(dir, "base"), headDir: path.join(dir, "head") };
+    expect(() => runCheck({ ...options, configPath: path.join(dir, "creds.json") })).toThrow("must not include credentials");
+    expect(() => runCheck({ ...options, configPath: path.join(dir, "dup.json") })).toThrow("Duplicate source id same");
+    expect(() => runCheck({ ...options, configPath: path.join(dir, "file-root.json") })).toThrow("must be a directory");
+  });
+
+  it("skips Markdown files under node_modules", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-nm-"));
+    fs.mkdirSync(path.join(dir, "guide", "node_modules", "pkg"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "guide", "a.md"), "[x](https://docs.example.org/widget/install/)\n");
+    fs.writeFileSync(path.join(dir, "guide", "notes.markdown"), "[y](https://docs.example.org/widget/install/)\n");
+    fs.writeFileSync(path.join(dir, "guide", "node_modules", "pkg", "readme.md"), "[z](https://docs.example.org/widget/gone/)\n");
+    fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
+      site: "https://docs.example.org/widget/",
+      sources: [{ type: "markdown", id: "guide", root: "./guide" }],
+    }));
+    for (const side of ["base", "head"]) {
+      fs.mkdirSync(path.join(dir, side, "install"), { recursive: true });
+      fs.writeFileSync(path.join(dir, side, "install", "index.html"), "<h1>i</h1>");
+    }
+    const report = runCheck({
+      configPath: path.join(dir, "config.json"),
+      baseDir: path.join(dir, "base"),
+      headDir: path.join(dir, "head"),
+      now: "2026-12-26T00:00:00.000Z",
+    });
+    expect(report.summary.references).toBe(2);
+    expect(report.findings.map((finding) => finding.target)).toEqual(["https://docs.example.org/widget/install/"]);
+  });
+
+  it("refuses to resume collection when the output file is missing", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-resume-missing-"));
+    const stateFile = path.join(dir, "state.json");
+    fs.writeFileSync(stateFile, JSON.stringify({ page: 2, written: 1 }));
+    await expect(collectGitHub({
+      repo: "acme/widget",
+      outFile: path.join(dir, "missing.jsonl"),
+      limit: 10,
+      stateFile,
+      fetchImpl: async () => new Response("[]", { status: 200 }),
+    })).rejects.toThrow("Cannot resume collection");
+  });
 });

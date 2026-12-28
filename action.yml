@@ -11,7 +11,7 @@ inputs:
     description: Path to the BacklinkGuard config file
     required: true
   fail-on:
-    description: Set to new to fail when a previously valid reference breaks
+    description: Set to new to fail when a previously valid reference breaks. Any other non-empty value is rejected.
     required: false
     default: ""
 outputs:

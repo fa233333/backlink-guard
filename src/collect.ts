@@ -80,9 +80,17 @@ export async function collectGitHub(options: CollectOptions): Promise<{ written:
   if (!Number.isInteger(options.limit) || options.limit < 1) throw new GuardError("Collection limit must be a positive integer");
 
   const resuming = Boolean(options.stateFile && fs.existsSync(options.stateFile));
-  const state: CollectState = resuming
-    ? JSON.parse(fs.readFileSync(options.stateFile as string, "utf8")) as CollectState
-    : { page: 1, written: 0 };
+  let state: CollectState = { page: 1, written: 0 };
+  if (resuming) {
+    try {
+      state = JSON.parse(fs.readFileSync(options.stateFile as string, "utf8")) as CollectState;
+    } catch {
+      throw new GuardError("Collection state file is invalid");
+    }
+    if (!fs.existsSync(options.outFile)) {
+      throw new GuardError(`Cannot resume collection because ${options.outFile} is missing`);
+    }
+  }
   if (!Number.isInteger(state.page) || state.page < 1 || !Number.isInteger(state.written) || state.written < 0) {
     throw new GuardError("Collection state file is invalid");
   }

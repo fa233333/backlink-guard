@@ -23,4 +23,10 @@ describe("cli exit codes", () => {
     const result = cli(["check", "--config", "missing.json", "--base", "examples/demo/base", "--head", "examples/demo/head", "--out", "report/cli-missing"]);
     expect(result.status).toBe(2);
   });
+
+  it("returns 2 when --fail-on is set to an unsupported value", () => {
+    const result = cli(["check", "--config", "examples/demo/config.json", "--base", "examples/demo/base", "--head", "examples/demo/head", "--out", "report/cli-bad-fail", "--fail-on", "yes"]);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('fail-on must be "new" when set');
+  });
 });

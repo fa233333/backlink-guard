@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import path from "node:path";
-import { runCheck, exitCodeFor } from "./check.js";
+import { runCheck, exitCodeFor, parseFailOn } from "./check.js";
 import { renderSummary, writeReport } from "./report.js";
 import { collectGitHub } from "./collect.js";
 import { GuardError } from "./types.js";
@@ -24,8 +24,11 @@ async function main(): Promise<void> {
     const base = arg("--base");
     const head = arg("--head");
     const out = arg("--out") ?? "report";
-    const failOn = arg("--fail-on");
     if (!config || !base || !head) throw new GuardError("check requires --config, --base, and --head");
+    if (process.argv.includes("--fail-on") && arg("--fail-on") === undefined) {
+      throw new GuardError('fail-on must be "new" when set');
+    }
+    const failOnNew = parseFailOn(arg("--fail-on"));
     const report = runCheck({
       configPath: path.resolve(config),
       baseDir: path.resolve(base),
@@ -34,7 +37,7 @@ async function main(): Promise<void> {
     const written = writeReport(report, path.resolve(out));
     console.log(renderSummary(report));
     console.log(`Wrote ${written.jsonPath}`);
-    process.exit(exitCodeFor(report, failOn === "new"));
+    process.exit(exitCodeFor(report, failOnNew));
   }
   if (command === "collect") {
     const repo = arg("--repo");

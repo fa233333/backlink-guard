@@ -11,9 +11,26 @@ export interface RedirectMap {
   file: string | null;
 }
 
+function redirectFilePath(buildRoot: string, configuredName: string | null): string {
+  const name = configuredName ?? "redirects.json";
+  if (!name.trim()) throw new GuardError("redirects must be a non-empty relative path");
+  if (path.isAbsolute(name)) throw new GuardError("redirects must be a relative path inside the build directory");
+  const root = path.resolve(buildRoot);
+  const file = path.resolve(root, name);
+  if (file === root || !file.startsWith(root + path.sep)) {
+    throw new GuardError("redirects path escapes the build directory");
+  }
+  return file;
+}
+
 export function loadRedirects(buildRoot: string, configuredName: string | null): RedirectMap {
-  const file = path.join(buildRoot, configuredName ?? "redirects.json");
+  const file = redirectFilePath(buildRoot, configuredName);
   if (!fs.existsSync(file)) return { rules: new Map(), file: null };
+  const real = fs.realpathSync(file);
+  const rootReal = fs.realpathSync(buildRoot);
+  if (real !== rootReal && !real.startsWith(rootReal + path.sep)) {
+    throw new GuardError("redirects path escapes the build directory");
+  }
   let raw: unknown;
   try {
     raw = JSON.parse(fs.readFileSync(file, "utf8"));
@@ -134,9 +151,11 @@ export function resolveReference(
       return { state: "unknown", reason: "Redirect loop", hops, finalUrl: null, redirected };
     }
     seen.add(sitePath);
-    if (hop === 7) {
-      return { state: "unknown", reason: "Redirect chain exceeds 8 hops", hops, finalUrl: null, redirected };
-    }
+  }
+
+  const pendingRule = redirectRule(redirects.rules, sitePath, siteUrl) ?? lookupPage(index, sitePath).page?.redirectTo;
+  if (pendingRule) {
+    return { state: "unknown", reason: "Redirect chain exceeds 8 hops", hops, finalUrl: null, redirected };
   }
 
   const found = lookupPage(index, sitePath);

@@ -31,9 +31,14 @@ jobs:
           npm ci
           npm run build
           test -d site
-      - uses: fa233333/backlink-guard@v0.1.1
+      - uses: fa233333/backlink-guard@v0.1.2
         with:
           base: ../docs-base/site
           head: site
           config: backlink-guard.json
           fail-on: new
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: backlink-guard-report
+          path: backlink-guard-report/

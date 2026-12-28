@@ -2,7 +2,7 @@
 
 ## Config
 
-`site` is the documentation root URL. `sources` contains `markdown` roots or `jsonl` files. `redirects` names the optional redirect file inside each build directory.
+`site` is the documentation root URL. It must be an `http` or `https` URL without credentials. `sources` contains `markdown` roots or `jsonl` files, and each source `id` must be unique. Markdown roots include `.md` and `.markdown` files and skip `node_modules` and `.git`. `redirects` names the optional redirect file inside each build directory. The path must stay inside that directory.
 
 ## JSONL
 
@@ -16,4 +16,4 @@ Exit codes:
 
 - `0` when the check completes and no blocking rule fires
 - `1` when `--fail-on new` finds a new failure
-- `2` when config, input, or collection fails
+- `2` when config, input, or collection fails, including a `fail-on` value other than `new`

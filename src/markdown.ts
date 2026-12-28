@@ -52,8 +52,12 @@ export function extractMarkdown(text: string, meta: Omit<Reference, "line" | "co
   return refs;
 }
 
+const MARKDOWN_FILE = /\.(md|markdown)$/i;
+const SKIP_DIRS = new Set([".git", "node_modules"]);
+
 export function readMarkdownTree(root: string, sourceId: string): { references: Reference[]; skipped: number } {
   if (!fs.existsSync(root)) throw new GuardError(`Markdown source ${sourceId} is missing: ${root}`);
+  if (!fs.statSync(root).isDirectory()) throw new GuardError(`Markdown source ${sourceId} must be a directory: ${root}`);
   const references: Reference[] = [];
   let skipped = 0;
   const files: string[] = [];
@@ -64,8 +68,13 @@ export function readMarkdownTree(root: string, sourceId: string): { references: 
         skipped += 1;
         continue;
       }
-      if (entry.isDirectory()) visit(full);
-      else if (entry.isFile() && entry.name.endsWith(".md")) files.push(full);
+      if (entry.isDirectory()) {
+        if (SKIP_DIRS.has(entry.name)) {
+          skipped += 1;
+          continue;
+        }
+        visit(full);
+      } else if (entry.isFile() && MARKDOWN_FILE.test(entry.name)) files.push(full);
     }
   };
   visit(root);

@@ -217,6 +217,14 @@ export function exitCodeFor(report: Report, failOnNew: boolean): number {
   return 0;
 }
 
+export function parseFailOn(value: string | undefined): boolean {
+  if (value === undefined) return false;
+  const normalized = value.trim();
+  if (!normalized) return false;
+  if (normalized === "new") return true;
+  throw new GuardError('fail-on must be "new" when set');
+}
+
 export function assertBuildDirs(baseDir: string, headDir: string): void {
   if (!baseDir || !headDir) throw new GuardError("Both --base and --head are required");
 }

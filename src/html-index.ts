@@ -83,17 +83,32 @@ export function buildIndex(root: string): SiteIndex {
     throw new GuardError(`Build directory is missing: ${root}`);
   }
   const index: SiteIndex = { root: fs.realpathSync(root), pages: new Map() };
+  const seenDirs = new Set<string>();
   const visit = (dir: string) => {
+    let dirReal: string;
+    try {
+      dirReal = fs.realpathSync(dir);
+    } catch {
+      return;
+    }
+    if (seenDirs.has(dirReal)) return;
+    seenDirs.add(dirReal);
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);
       if (entry.isSymbolicLink()) {
         assertInside(index.root, full, "Build file");
       }
-      if (entry.isDirectory()) {
+      let stat: fs.Stats;
+      try {
+        stat = fs.statSync(full);
+      } catch {
+        continue;
+      }
+      if (stat.isDirectory()) {
         visit(full);
         continue;
       }
-      if (!entry.isFile() || !entry.name.endsWith(".html")) continue;
+      if (!stat.isFile() || !entry.name.toLowerCase().endsWith(".html")) continue;
       const real = assertInside(index.root, full, "Build file");
       const html = fs.readFileSync(real, "utf8");
       const document = parse(html);
@@ -101,14 +116,15 @@ export function buildIndex(root: string): SiteIndex {
       const title = { value: "" };
       const redirect = { refresh: null as string | null, canonical: null as string | null };
       collect(document, anchors, title, redirect);
-      const relative = path.relative(index.root, real).split(path.sep).join("/");
+      const relative = path.relative(index.root, full).split(path.sep).join("/");
       const record = { file: relative, anchors, title: title.value, redirectTo: pageRedirect(title.value, redirect) };
-      if (relative === "index.html") addPage(index, "/", record);
-      if (relative.endsWith("/index.html")) {
+      const lower = relative.toLowerCase();
+      if (lower === "index.html") addPage(index, "/", record);
+      if (lower.endsWith("/index.html")) {
         addPage(index, `/${relative.slice(0, -"index.html".length)}`, record);
       }
       addPage(index, `/${relative}`, record);
-      if (relative.endsWith(".html") && relative !== "index.html") {
+      if (lower.endsWith(".html") && lower !== "index.html") {
         addPage(index, `/${relative.slice(0, -".html".length)}`, record);
       }
     }
