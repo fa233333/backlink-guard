@@ -8,3 +8,5 @@
 - Cross-site redirects, loops, unreadable files, and conflicting routes are `unknown`.
 - Suggestions are guesses and are never applied. A suggestion is offered only when one candidate page exists and any required anchor is present.
 - The collector needs network access. Tests use simulated responses.
+- Reports cover only the sources listed in the config. They do not measure how many external links exist elsewhere.
+- An `unknown` verdict is not confirmation that a reference works. By default unknown results do not fail the check. Use `--fail-on unknown`, `--fail-on new-unknown`, or `--max-unknown-ratio` when those results should fail CI.

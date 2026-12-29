@@ -4,6 +4,8 @@ Your docs build passed. Which links did you just break?
 
 BacklinkGuard checks one list of external references against two static documentation builds. It reports references that were valid in the baseline and broken in the candidate. It only covers sources you provide. It does not know about private bookmarks or the rest of the web.
 
+This project is distributed via git tags, not npm.
+
 ## Run the demo
 
 ```bash
@@ -17,7 +19,7 @@ npm run demo
 To run the published CLI:
 
 ```bash
-npx --yes github:fa233333/backlink-guard#v0.1.4 check --config examples/demo/config.json --base examples/demo/base --head examples/demo/head --out report
+npx --yes github:fa233333/backlink-guard#v0.1.5 check --config examples/demo/config.json --base examples/demo/base --head examples/demo/head --out report
 ```
 
 The demo compares the offline fixture in `examples/demo`. The numbers below are example data computed by the checker: 7 references, 6 unique targets, and 3 new failures before the compatibility fixes.
@@ -31,6 +33,8 @@ node dist/cli.js check --config examples/demo/config.json --base examples/demo/b
 ```
 
 `--fail-on new` exits 1 when the demo finds new failures. That is expected. Relative paths in the config file are resolved from the config file directory. Command-line paths are resolved from the current working directory.
+
+Without `--fail-on` or `--max-unknown-ratio`, the check writes a report and exits 0. `--fail-on` accepts `new`, `new-unknown`, `unknown`, and `empty`, including comma-separated combinations such as `new,new-unknown`. `--max-unknown-ratio` is a decimal from 0 to 1 and fails when the unknown reference ratio is greater than that value. `backlink-guard --version` prints the package version.
 
 ## Compare two documentation builds
 
@@ -49,7 +53,7 @@ permissions:
 
 steps:
   - uses: actions/checkout@v7
-  - uses: fa233333/backlink-guard@v0.1.4
+  - uses: fa233333/backlink-guard@v0.1.5
     with:
       base: ../base-site
       head: ../head-site
@@ -57,7 +61,7 @@ steps:
       fail-on: new
 ```
 
-The Action installs its own dependencies, writes `backlink-guard-report/`, and sets `new-failures` and `report-path`. `fail-on` accepts `new` or an empty value. Collection stays a separate command and is not part of a pull request check.
+The Action installs its own dependencies, writes `backlink-guard-report/`, and sets `new-failures`, `unknown`, and `report-path`. An empty `fail-on` reports only. Optional strict config can use `fail-on: new,new-unknown`. `max-unknown-ratio` is off unless you set a decimal from 0 to 1. Collection stays a separate command and is not part of a pull request check.
 
 ## Collect GitHub discussions
 
@@ -82,6 +86,7 @@ The collector reads public issues, pull requests, and ordinary comments. It pagi
 
 - No live crawl and no automatic edits to other repositories.
 - Cross-site redirects stay unverified.
+- Reports cover only the sources listed in the config.
 
 See `docs/architecture.md`, `docs/format.md`, and `docs/limits.md`.
 

@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { runCheck, exitCodeFor, parseFailOn } from "./check.js";
+import { applyPolicy, exitCodeForPolicy, parseCheckPolicy, runCheck } from "./check.js";
 import { renderMarkdown, renderSummary, writeReport } from "./report.js";
 
 function input(name: string): string {
@@ -17,20 +17,26 @@ async function main(): Promise<void> {
   const head = input("head");
   const config = input("config");
   const failOn = input("fail-on");
+  const maxUnknownRatio = input("max-unknown-ratio");
   if (!base || !head || !config) {
     console.error("base, head, and config are required");
     process.exit(2);
   }
-  const failOnNew = parseFailOn(failOn);
+  const policy = parseCheckPolicy(failOn, maxUnknownRatio);
   const out = path.resolve("backlink-guard-report");
-  const report = runCheck({ configPath: path.resolve(config), baseDir: path.resolve(base), headDir: path.resolve(head) });
+  const report = applyPolicy(runCheck({ configPath: path.resolve(config), baseDir: path.resolve(base), headDir: path.resolve(head) }), policy);
   const written = writeReport(report, out);
   const summary = process.env.GITHUB_STEP_SUMMARY;
   if (summary) fs.appendFileSync(summary, renderMarkdown(report));
   console.log(renderSummary(report));
   setOutput("new-failures", String(report.summary.newFailures));
+  setOutput("unknown", String(report.summary.unknown));
   setOutput("report-path", written.jsonPath);
-  process.exit(exitCodeFor(report, failOnNew));
+  const exitCode = exitCodeForPolicy(report, policy);
+  if (exitCode === 1) {
+    for (const reason of report.policy.failures) console.error(reason);
+  }
+  process.exit(exitCode);
 }
 
 main().catch((error: unknown) => {
