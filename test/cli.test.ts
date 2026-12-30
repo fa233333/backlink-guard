@@ -42,22 +42,19 @@ describe("cli exit codes", () => {
     expect(result.status).toBe(2);
   });
 
-  it("returns 2 for invalid unknown-ratio flags", () => {
+  it.each([
+    ["--max-unknown-ratio", "-0.1"],
+    ["--max-unknown-ratio", "1.01"],
+    ["--max-unknown-ratio", "10%"],
+    ["--max-unknown-ratio", "NaN"],
+    ["--max-unknown-ratio", "Infinity"],
+    ["--max-unknown-ratio", "1e-1"],
+    ["--max-unknown-ratio"],
+    ["--max-unknown-ratio", "--fail-on", "new"],
+    ["--max-unknown-ratio", "0.2", "--max-unknown-ratio", "0.3"],
+  ].map((args) => ({ args })))("returns 2 for invalid ratio flags $args", ({ args }) => {
     const base = ["check", "--config", "examples/demo/config.json", "--base", "examples/demo/base", "--head", "examples/demo/head", "--out", "report/cli-bad-ratio"];
-    for (const extra of [
-      ["--max-unknown-ratio", "-0.1"],
-      ["--max-unknown-ratio", "1.01"],
-      ["--max-unknown-ratio", "10%"],
-      ["--max-unknown-ratio", "NaN"],
-      ["--max-unknown-ratio", "Infinity"],
-      ["--max-unknown-ratio", "1e-1"],
-      ["--max-unknown-ratio"],
-      ["--max-unknown-ratio", "--fail-on", "new"],
-      ["--max-unknown-ratio", "0.2", "--max-unknown-ratio", "0.3"],
-    ]) {
-      const result = cli([...base, ...extra]);
-      expect(result.status).toBe(2);
-    }
+    expect(cli([...base, ...args]).status).toBe(2);
   });
 
   it("returns 2 when the Action fail-on input is not a known policy", () => {
