@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { jsonlRows } from "./jsonl-rows.js";
 import { GuardError } from "./types.js";
 
 export interface CollectOptions {
@@ -96,25 +97,15 @@ async function readPage(response: Response, kind: "issue" | "comment") {
 
 function readExistingIds(outFile: string, repo: string) {
   const ids = new Set<string>();
-  const contents = fs.readFileSync(outFile, "utf8");
   const prefix = repo.toLowerCase() + "#";
-  for (const line of contents.split(/\r?\n/)) {
-    if (!line.trim()) continue;
-    let row: Record<string, unknown>;
-    try {
-      row = JSON.parse(line);
-    } catch {
-      throw new GuardError(`Cannot resume from invalid JSONL in ${outFile}`);
-    }
-    if (!row || typeof row.id !== "string" || !row.id || typeof row.url !== "string"
-      || typeof row.kind !== "string" || typeof row.body !== "string") {
-      throw new GuardError(`Cannot resume from invalid JSONL in ${outFile}`);
-    }
+  let separator = "";
+  for (const row of jsonlRows(outFile)) {
     const id = row.id.toLowerCase();
     if (!id.startsWith(prefix)) throw new GuardError("Collection output belongs to a different repository");
     ids.add(id);
+    separator = row.terminated ? "" : "\n";
   }
-  return { ids, separator: contents && !contents.endsWith("\n") ? "\n" : "" };
+  return { ids, separator };
 }
 
 function readState(file: string, repo: string): CollectState {

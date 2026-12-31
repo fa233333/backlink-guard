@@ -25,6 +25,8 @@ Each nonblank line holds one JSON object. Use a stable `id` for the source recor
 {"id":"acme/widget#42","url":"https://github.com/acme/widget/issues/42","kind":"issue","body":"See [Linux](https://docs.example.org/widget/setup/#linux)."}
 ```
 
+Both `check` and `collect` validate the snapshot one record at a time. Invalid rows are reported with the file name and physical line number, including blank lines in the count. A final newline is optional.
+
 ## Reference locations
 
 Line and column numbers start at 1. Markdown references point to the link in the text, even when its destination is defined elsewhere. If a label has multiple definitions, the first one wins. HTML links point to the opening `<a>` or `<area>` tag. Repeated links at different locations count separately.
