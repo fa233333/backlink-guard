@@ -16,21 +16,32 @@ function check(args: string[], head = "head", config = path.join(demo, "config.j
 }
 
 describe("cli exit codes", () => {
-  it.for([["--state"], ["--state", ""], ["--staet", "state.json"]])(
+  it.for([
+    ["--state"], ["--state", ""], ["--staet", "state.json"],
+    ["--state", "old.json", "--state=new.json"], ["--out", "other.jsonl"],
+    ["--repo", "other/name"], ["--limit", "5", "--limit", "10"],
+  ])(
     "rejects invalid collection arguments %j before truncating the snapshot",
     (args) => {
       const dir = tempDir("cli");
       const out = path.join(dir, "threads.jsonl");
       fs.writeFileSync(out, "preserve me");
       const result = spawnSync(process.execPath, [
-        "--import=data:text/javascript,globalThis.fetch=undefined",
+        "--import=data:text/javascript,globalThis.fetch=async()=>Response.json([])",
         path.join(root, "dist/cli.js"), "collect", "--repo", "acme/widget", "--out", out, ...args,
       ], { cwd: dir, encoding: "utf8" });
       expect(result.status).toBe(2);
       expect(fs.readFileSync(out, "utf8")).toBe("preserve me");
       expect(result.stderr).toContain(args[0]);
+      expect(fs.readdirSync(dir)).toEqual(["threads.jsonl"]);
     },
   );
+
+  it("rejects repeated check options before overwriting the first value", () => {
+    const result = check(["--fail-on", "new", "--fail-on=new"]);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("--fail-on can only be passed once");
+  });
 
   it("returns 1 when --fail-on new finds new failures", () => {
     const result = check(["--fail-on", "new"]);

@@ -153,7 +153,10 @@ function writeState(file: string, state: CollectState) {
 }
 
 export async function collectGitHub(options: CollectOptions): Promise<{ written: number; complete: boolean }> {
-  if (!/^[^/\s]+\/[^/\s]+$/.test(options.repo)) throw new GuardError("Repository must look like owner/name");
+  const parts = options.repo.split("/");
+  if (parts.length !== 2 || parts.some((part) => !/^[a-z0-9_.-]+$/i.test(part) || part === "." || part === "..")) {
+    throw new GuardError("Repository must look like owner/name");
+  }
   if (!Number.isSafeInteger(options.limit) || options.limit < 1) throw new GuardError("Collection limit must be a positive integer");
 
   const outFile = outputPath(options.outFile);

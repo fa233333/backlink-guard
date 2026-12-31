@@ -37,6 +37,8 @@ Line and column numbers start at 1. Markdown references point to the link in the
 
 The GitHub Action writes both report files to `backlink-guard-report/` in the runner workspace. If the Markdown report exceeds GitHub's 1 MiB step summary limit, the summary includes totals and the new failure targets that fit. The files remain complete. To retain them after the job ends, upload that directory as an artifact in a subsequent step that also runs on failure.
 
+Each command-line option can appear once. Repeating an option such as `--out` or `--state` stops the command before it writes files.
+
 Exit codes:
 
 - `0` when the check completes and no blocking rule fires
