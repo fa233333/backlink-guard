@@ -1,12 +1,11 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it } from "vitest";
+import { tempDir } from "./temp-dir.js";
 import { runCheck } from "../src/check.js";
 
 function suggestion(target: string, pages: Record<string, string>, redirects = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-suggest-"));
-  onTestFinished(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("suggest");
   const site = "https://docs.example.org/widget";
   const configPath = path.join(dir, "config.json");
   const baseDir = path.join(dir, "base");

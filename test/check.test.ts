@@ -1,7 +1,7 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { tempDir } from "./temp-dir.js";
 import { runCheck, exitCodeFor } from "../src/check.js";
 import { extractMarkdown } from "../src/markdown.js";
 import { renderMarkdown } from "../src/report.js";
@@ -80,7 +80,7 @@ describe("boundaries and failures", () => {
   });
 
   it("reports an empty source list as 未收录引用", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-"));
+    const dir = tempDir("empty");
     fs.writeFileSync(path.join(dir, "empty.jsonl"), "");
     fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
       site: "https://docs.example.org/widget/",
@@ -110,7 +110,7 @@ describe("boundaries and failures", () => {
   });
 
   it("keeps absolute source paths and query strings out of the written report", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-secret-"));
+    const dir = tempDir("secret");
     fs.mkdirSync(path.join(dir, "guide"));
     fs.writeFileSync(path.join(dir, "guide", "a.md"), "[q](https://docs.example.org/widget/install/?token=SECRET)\n");
     fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
@@ -139,7 +139,7 @@ describe("boundaries and failures", () => {
   });
 
   it("keeps a Chinese anchor when the page still has that id", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-zh-"));
+    const dir = tempDir("zh");
     fs.mkdirSync(path.join(dir, "guide"));
     fs.writeFileSync(path.join(dir, "guide", "a.md"), "[安装](https://docs.example.org/widget/zh/#安装)\n");
     fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
@@ -160,7 +160,7 @@ describe("boundaries and failures", () => {
   });
 
   it("marks a redirect loop as unknown", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-loop-"));
+    const dir = tempDir("loop");
     fs.mkdirSync(path.join(dir, "guide"));
     fs.writeFileSync(path.join(dir, "guide", "a.md"), "[loop](https://docs.example.org/widget/loop/)\n");
     fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
@@ -181,7 +181,7 @@ describe("boundaries and failures", () => {
   });
 
   it("counts scope by config source and keeps filtered links out of markdown", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-scope-"));
+    const dir = tempDir("scope");
     fs.mkdirSync(path.join(dir, "guide"));
     fs.writeFileSync(path.join(dir, "guide", "a.md"), [
       "[on](https://docs.example.org/widget/install/?token=SECRET)",
@@ -227,7 +227,7 @@ describe("boundaries and failures", () => {
   });
 
   it("counts a JSONL file with many records as one active source", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-jsonl-many-"));
+    const dir = tempDir("jsonl-many");
     fs.writeFileSync(path.join(dir, "threads.jsonl"), [
       '{"id":"a#1","url":"https://github.com/a/a/issues/1","kind":"issue","body":"https://docs.example.org/widget/install/"}',
       '{"id":"a#2","url":"https://github.com/a/a/issues/2","kind":"issue","body":"https://docs.example.org/widget/install/"}',
@@ -252,7 +252,7 @@ describe("boundaries and failures", () => {
   });
 
   it("keeps colliding markdown and JSONL source ids on separate config sources", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-collide-"));
+    const dir = tempDir("collide");
     fs.mkdirSync(path.join(dir, "guide"));
     fs.writeFileSync(path.join(dir, "guide", "a.md"), "[x](https://docs.example.org/widget/install/)\n");
     fs.writeFileSync(path.join(dir, "threads.jsonl"), '{"id":"page","url":"https://github.com/a/a/issues/1","kind":"issue","body":"https://docs.example.org/widget/install/"}\n');
@@ -283,7 +283,7 @@ describe("boundaries and failures", () => {
 
 describe("collector", () => {
   it("retries a rate limit and writes JSONL", async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-collect-"));
+    const dir = tempDir("collect");
     let calls = 0;
     const fetchImpl: typeof fetch = async () => {
       calls += 1;
@@ -312,7 +312,7 @@ describe("collector", () => {
   });
 
   it("stops at the limit and records resume state", async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-limit-"));
+    const dir = tempDir("limit");
     const fetchImpl: typeof fetch = async () => new Response(JSON.stringify([
       { number: 1, html_url: "https://github.com/acme/widget/issues/1", body: "a" },
       { number: 2, html_url: "https://github.com/acme/widget/issues/2", body: "b" },
@@ -330,7 +330,7 @@ describe("collector", () => {
   });
 
   it("rewrites the output file on a fresh collection", async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-rerun-"));
+    const dir = tempDir("rerun");
     const outFile = path.join(dir, "out.jsonl");
     fs.writeFileSync(outFile, `${JSON.stringify({ id: "stale", url: "https://example.org", kind: "issue", body: "old" })}\n`);
     const fetchImpl: typeof fetch = async (input) => {
@@ -347,7 +347,7 @@ describe("collector", () => {
   });
 
   it("does not retry a permission error as a rate limit", async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-403-"));
+    const dir = tempDir("403");
     let calls = 0;
     const fetchImpl: typeof fetch = async () => {
       calls += 1;
@@ -364,7 +364,7 @@ describe("collector", () => {
   });
 
   it("resumes the unfinished page without duplicating records", async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-mid-"));
+    const dir = tempDir("mid");
     const outFile = path.join(dir, "out.jsonl");
     const stateFile = path.join(dir, "state.json");
     const fetchImpl: typeof fetch = async (input) => {

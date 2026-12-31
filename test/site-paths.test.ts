@@ -1,13 +1,12 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it } from "vitest";
+import { tempDir } from "./temp-dir.js";
 import { runCheck } from "../src/check.js";
 import { loadConfig } from "../src/config.js";
 
 function fixture(site = "https://docs.example.org/widget/") {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-paths-"));
-  onTestFinished(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("paths");
   const configPath = path.join(dir, "config.json");
   fs.writeFileSync(configPath, JSON.stringify({ site, sources: [{ type: "markdown", root: "guide", id: "guide" }] }));
   const baseDir = path.join(dir, "base");

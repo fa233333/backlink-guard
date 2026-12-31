@@ -1,7 +1,7 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { tempDir } from "./temp-dir.js";
 import {
   applyPolicy,
   evaluatePolicy,
@@ -84,7 +84,7 @@ describe("demo fail policies", () => {
 
 describe("unknown transitions", () => {
   it("treats unknown on either side as unknown and not as new-unknown unless base was valid", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-base-unknown-"));
+    const dir = tempDir("base-unknown");
     fs.mkdirSync(path.join(dir, "guide"));
     fs.writeFileSync(path.join(dir, "guide", "a.md"), "[x](https://docs.example.org/widget/page/)\n");
     fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
@@ -105,7 +105,7 @@ describe("unknown transitions", () => {
     expect(exitCodeForPolicy(baseUnknown, parseCheckPolicy("unknown", undefined))).toBe(1);
     expect(exitCodeForPolicy(baseUnknown, parseCheckPolicy("new-unknown", undefined))).toBe(0);
 
-    const loopDir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-missing-unknown-"));
+    const loopDir = tempDir("missing-unknown");
     fs.mkdirSync(path.join(loopDir, "guide"));
     fs.writeFileSync(path.join(loopDir, "guide", "a.md"), "[x](https://docs.example.org/widget/old/)\n");
     fs.writeFileSync(path.join(loopDir, "config.json"), JSON.stringify({
@@ -126,7 +126,7 @@ describe("unknown transitions", () => {
     expect(exitCodeForPolicy(brokenUnknown, parseCheckPolicy("unknown", undefined))).toBe(1);
     expect(exitCodeForPolicy(brokenUnknown, parseCheckPolicy("new-unknown", undefined))).toBe(0);
 
-    const bothDir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-both-unknown-"));
+    const bothDir = tempDir("both-unknown");
     fs.mkdirSync(path.join(bothDir, "guide"));
     fs.writeFileSync(path.join(bothDir, "guide", "a.md"), "[x](https://docs.example.org/widget/loop/)\n");
     fs.writeFileSync(path.join(bothDir, "config.json"), JSON.stringify({
@@ -151,7 +151,7 @@ describe("unknown transitions", () => {
 
 describe("empty data and thresholds", () => {
   function emptyReport() {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-empty-policy-"));
+    const dir = tempDir("empty-policy");
     fs.writeFileSync(path.join(dir, "empty.jsonl"), "");
     fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
       site: "https://docs.example.org/widget/",
@@ -186,7 +186,7 @@ describe("empty data and thresholds", () => {
   });
 
   it("passes when the unknown ratio equals the threshold", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-half-"));
+    const dir = tempDir("half");
     fs.mkdirSync(path.join(dir, "guide"));
     fs.writeFileSync(path.join(dir, "guide", "a.md"), "[ok](https://docs.example.org/widget/ok/) [loop](https://docs.example.org/widget/loop/)\n");
     fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
@@ -210,7 +210,7 @@ describe("empty data and thresholds", () => {
   });
 
   it("counts multiple references to the same unknown target separately", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-multi-"));
+    const dir = tempDir("multi");
     fs.mkdirSync(path.join(dir, "guide"));
     fs.writeFileSync(path.join(dir, "guide", "a.md"), "[one](https://docs.example.org/widget/loop/) and [two](https://docs.example.org/widget/loop/)\n[ok](https://docs.example.org/widget/ok/)\n");
     fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({

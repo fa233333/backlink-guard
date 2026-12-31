@@ -1,21 +1,25 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it } from "vitest";
+import { tempDir } from "./temp-dir.js";
 
 const root = path.resolve(".");
+const demo = path.join(root, "examples/demo");
 
-function cli(args: string[]) {
-  return spawnSync(process.execPath, ["dist/cli.js", ...args], { cwd: root, encoding: "utf8" });
+function check(args: string[], head = "head", config = path.join(demo, "config.json")) {
+  return spawnSync(process.execPath, [
+    path.join(root, "dist/cli.js"), "check",
+    "--config", config, "--base", path.join(demo, "base"), "--head", path.join(demo, head),
+    "--out", "report", ...args,
+  ], { cwd: tempDir("cli"), encoding: "utf8" });
 }
 
 describe("cli exit codes", () => {
   it.for([["--state"], ["--state", ""], ["--staet", "state.json"]])(
     "rejects invalid collection arguments %j before truncating the snapshot",
     (args) => {
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-cli-"));
-      onTestFinished(() => fs.rmSync(dir, { recursive: true, force: true }));
+      const dir = tempDir("cli");
       const out = path.join(dir, "threads.jsonl");
       fs.writeFileSync(out, "preserve me");
       const result = spawnSync(process.execPath, [
@@ -29,33 +33,33 @@ describe("cli exit codes", () => {
   );
 
   it("returns 1 when --fail-on new finds new failures", () => {
-    const result = cli(["check", "--config", "examples/demo/config.json", "--base", "examples/demo/base", "--head", "examples/demo/head", "--out", "report/cli-new", "--fail-on", "new"]);
+    const result = check(["--fail-on", "new"]);
     expect(result.status).toBe(1);
   });
 
   it("returns 0 when the fixed build has no new failures", () => {
-    const result = cli(["check", "--config", "examples/demo/config.json", "--base", "examples/demo/base", "--head", "examples/demo/head-fixed", "--out", "report/cli-fixed", "--fail-on", "new"]);
+    const result = check(["--fail-on", "new"], "head-fixed");
     expect(result.status).toBe(0);
   });
 
   it("returns 0 by default even when the demo has new failures", () => {
-    const result = cli(["check", "--config", "examples/demo/config.json", "--base", "examples/demo/base", "--head", "examples/demo/head", "--out", "report/cli-default"]);
+    const result = check([]);
     expect(result.status).toBe(0);
   });
 
   it("returns 2 when the config is missing", () => {
-    const result = cli(["check", "--config", "missing.json", "--base", "examples/demo/base", "--head", "examples/demo/head", "--out", "report/cli-missing"]);
+    const result = check([], "head", "missing.json");
     expect(result.status).toBe(2);
   });
 
   it("returns 2 when --fail-on is not a known policy", () => {
-    const result = cli(["check", "--config", "examples/demo/config.json", "--base", "examples/demo/base", "--head", "examples/demo/head", "--out", "report/cli-bad-failon", "--fail-on", "yes"]);
+    const result = check(["--fail-on", "yes"]);
     expect(result.status).toBe(2);
     expect(result.stderr).toContain("fail-on must be a comma-separated list");
   });
 
   it("returns 2 when --fail-on is missing a value", () => {
-    const result = cli(["check", "--config", "examples/demo/config.json", "--base", "examples/demo/base", "--head", "examples/demo/head", "--out", "report/cli-failon-missing", "--fail-on"]);
+    const result = check(["--fail-on"]);
     expect(result.status).toBe(2);
   });
 
@@ -70,19 +74,17 @@ describe("cli exit codes", () => {
     ["--max-unknown-ratio", "--fail-on", "new"],
     ["--max-unknown-ratio", "0.2", "--max-unknown-ratio", "0.3"],
   ].map((args) => ({ args })))("returns 2 for invalid ratio flags $args", ({ args }) => {
-    const base = ["check", "--config", "examples/demo/config.json", "--base", "examples/demo/base", "--head", "examples/demo/head", "--out", "report/cli-bad-ratio"];
-    expect(cli([...base, ...args]).status).toBe(2);
+    expect(check(args).status).toBe(2);
   });
 
   it("returns 2 when the Action fail-on input is not a known policy", () => {
-    const result = spawnSync(process.execPath, ["dist/action.js"], {
-      cwd: root,
+    const result = spawnSync(process.execPath, [path.join(root, "dist/action.js")], {
+      cwd: tempDir("action"),
       encoding: "utf8",
       env: {
-        ...process.env,
-        INPUT_BASE: "examples/demo/base",
-        INPUT_HEAD: "examples/demo/head",
-        INPUT_CONFIG: "examples/demo/config.json",
+        INPUT_BASE: path.join(demo, "base"),
+        INPUT_HEAD: path.join(demo, "head"),
+        INPUT_CONFIG: path.join(demo, "config.json"),
         "INPUT_FAIL-ON": "true",
       },
     });
@@ -91,19 +93,18 @@ describe("cli exit codes", () => {
   });
 
   it("fails the Action on new unknown results and writes outputs", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-action-"));
+    const dir = tempDir("action");
     const summary = path.join(dir, "summary.md");
     const output = path.join(dir, "output.txt");
     fs.writeFileSync(summary, "");
     fs.writeFileSync(output, "");
-    const result = spawnSync(process.execPath, ["dist/action.js"], {
-      cwd: root,
+    const result = spawnSync(process.execPath, [path.join(root, "dist/action.js")], {
+      cwd: dir,
       encoding: "utf8",
       env: {
-        ...process.env,
-        INPUT_BASE: "examples/demo/base",
-        INPUT_HEAD: "examples/demo/head-fixed",
-        INPUT_CONFIG: "examples/demo/config.json",
+        INPUT_BASE: path.join(demo, "base"),
+        INPUT_HEAD: path.join(demo, "head-fixed"),
+        INPUT_CONFIG: path.join(demo, "config.json"),
         "INPUT_FAIL-ON": "new,new-unknown",
         "INPUT_MAX-UNKNOWN-RATIO": "",
         GITHUB_STEP_SUMMARY: summary,
@@ -111,7 +112,7 @@ describe("cli exit codes", () => {
       },
     });
     expect(result.status).toBe(1);
-    expect(fs.existsSync(path.join(root, "backlink-guard-report", "report.json"))).toBe(true);
+    expect(fs.existsSync(path.join(dir, "backlink-guard-report", "report.json"))).toBe(true);
     expect(fs.readFileSync(summary, "utf8")).toContain("## Scope");
     const written = fs.readFileSync(output, "utf8");
     expect(written).toContain("unknown=1");

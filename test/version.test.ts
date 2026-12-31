@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { tempDir } from "./temp-dir.js";
 
 const root = path.resolve(".");
 
@@ -27,7 +27,7 @@ describe("version consistency", () => {
   });
 
   it("fails when a copied tree has a mismatched version", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-version-mismatch-"));
+    const dir = tempDir("version-mismatch");
     copyRepo(dir);
     fs.writeFileSync(path.join(dir, "README.md"), fs.readFileSync(path.join(dir, "README.md"), "utf8").replaceAll("v0.1.5", "v0.1.4"));
     const result = version(["check", "--root", dir]);
@@ -36,7 +36,7 @@ describe("version consistency", () => {
   });
 
   it("syncs every target and keeps historical notes", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-version-sync-"));
+    const dir = tempDir("version-sync");
     copyRepo(dir);
     const before = fs.readFileSync(path.join(dir, "docs/handoff.md"), "utf8");
     expect(before).toContain("v0.1.0 release");
@@ -55,7 +55,7 @@ describe("version consistency", () => {
   });
 
   it("writes nothing when a sync target is missing", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-version-missing-"));
+    const dir = tempDir("version-missing");
     copyRepo(dir);
     const before = fs.readFileSync(path.join(dir, "package.json"), "utf8");
     fs.unlinkSync(path.join(dir, "README.md"));

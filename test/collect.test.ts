@@ -1,12 +1,11 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { tempDir } from "./temp-dir.js";
 import { collectGitHub } from "../src/collect.js";
 
 function fixture() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-collector-"));
-  onTestFinished(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("collector");
   return {
     repo: "acme/widget",
     outFile: path.join(dir, "threads.jsonl"),
