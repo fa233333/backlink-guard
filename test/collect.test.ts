@@ -21,6 +21,18 @@ function ids(file: string) {
 }
 
 describe("collection checkpoints", () => {
+  it.each(["acme/widget?tab=code", "acme/widget#1", "acme/..", "acme/widget\\extra", "acme/%2f"])(
+    "rejects repository names that change the GitHub API path (%s)",
+    async (repo) => {
+      const options = fixture();
+      const fetchImpl = vi.fn<typeof fetch>();
+      fs.writeFileSync(options.outFile, "previous snapshot");
+      await expect(collectGitHub({ ...options, repo, fetchImpl })).rejects.toThrow(/owner\/name/);
+      expect(fetchImpl).not.toHaveBeenCalled();
+      expect(fs.readFileSync(options.outFile, "utf8")).toBe("previous snapshot");
+    },
+  );
+
   it("separates the first appended record even without a final newline", async () => {
     const options = fixture();
     const first = { id: "acme/widget#1", url: "https://github.com/acme/widget/issues/1", kind: "issue", body: "" };

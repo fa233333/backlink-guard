@@ -80,3 +80,48 @@ describe("site paths and encodings", () => {
     expect(report.findings[0]?.head.reason).toBe("Redirect leaves the site root");
   });
 });
+
+describe("HTML redirect stubs", () => {
+  it.each([
+    "0; URL = '/widget/new;v=2#intro'",
+    '0; url=&quot;/widget/new;v=2#intro&quot;',
+    "0.5; /widget/new;v=2?url=/unrelated#intro",
+    "0, URL=/widget/new;v=2#intro",
+    "url=/widget/new;v=2#intro",
+  ])("preserves the complete destination in %s", (content) => {
+    const { baseDir, headDir, check } = fixture();
+    fs.writeFileSync(path.join(baseDir, "old.html"), "original");
+    fs.writeFileSync(path.join(headDir, "old.html"),
+      `<title>Redirecting</title><meta http-equiv="refresh" content="${content}">`);
+    fs.writeFileSync(path.join(headDir, "new;v=2.html"), '<p id="intro">Welcome</p>');
+    const report = check(["/widget/old"]);
+    expect(report.findings[0]?.head).toMatchObject({
+      state: "valid", redirected: true, hops: ["/old", "/new;v=2#intro"],
+    });
+  });
+
+  it("uses the first base href for relative refresh targets and checks the resulting origin", () => {
+    const { baseDir, headDir, check } = fixture();
+    fs.mkdirSync(path.join(headDir, "v2"));
+    fs.writeFileSync(path.join(headDir, "v2/new.html"), "new page");
+    for (const [name, base] of [["local", "v2/"], ["away", "https://other.example.org/"]] as const) {
+      fs.writeFileSync(path.join(baseDir, name + ".html"), "original");
+      fs.writeFileSync(path.join(headDir, name + ".html"), `
+        <base target="_blank"><base href="${base}"><base href="ignored/">
+        <link rel="canonical" href="new"><meta http-equiv="refresh" content="0; url=new">`);
+    }
+    const report = check(["/widget/local", "/widget/away"]);
+    expect(report.findings.map(({ head }) => [head.state, head.finalUrl])).toEqual([
+      ["unknown", "https://other.example.org/new"], ["valid", "/v2/new"],
+    ]);
+  });
+
+  it("does not turn a delay-only refresh or an ordinary content page into a redirect", () => {
+    const { baseDir, headDir, check } = fixture();
+    for (const dir of [baseDir, headDir]) {
+      fs.writeFileSync(path.join(dir, "reload.html"), '<title>Redirecting</title><meta http-equiv="refresh" content="60">');
+      fs.writeFileSync(path.join(dir, "article.html"), '<title>Guide</title><meta http-equiv="refresh" content="0; /elsewhere">');
+    }
+    expect(check(["/widget/reload", "/widget/article"]).findings.map(({ head }) => head.redirected)).toEqual([false, false]);
+  });
+});

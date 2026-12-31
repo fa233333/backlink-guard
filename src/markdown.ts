@@ -10,6 +10,7 @@ import { htmlElements } from "./html-walk.js";
 import { GuardError } from "./types.js";
 
 const CODE_TAGS = new Set(["pre", "code"]);
+const TEXT_ONLY_TAGS = new Set(["script", "style", "textarea", "title"]);
 
 function extractHtmlHrefs(html: string) {
   const hrefs: Array<{ href: string; line: number; column: number }> = [];
@@ -23,22 +24,36 @@ function extractHtmlHrefs(html: string) {
   return hrefs;
 }
 
+function closingTag(html: string) {
+  return /^<\/([a-z]+)\s*>$/i.exec(html)?.[1]?.toLowerCase();
+}
+
 // Inline HTML tags and their Markdown contents are separate sibling nodes.
 // Only skip matched pairs, so a stray opening tag cannot hide later links.
 function inlineHtmlPairs(children: readonly Nodes[]) {
   const pairs = new Map<number, number>();
+  // Ignore unclosed text-only tags so later code and link pairs still work.
+  const lastClose = new Map<string, number>();
+  for (const [index, child] of children.entries()) {
+    if (child.type !== "html") continue;
+    const end = closingTag(child.value);
+    if (end && TEXT_ONLY_TAGS.has(end)) lastClose.set(end, index);
+  }
   const open: Array<{ tag: string; index: number }> = [];
   for (const [index, child] of children.entries()) {
     if (child.type !== "html") continue;
-    const end = /^<\/(a|code|pre)\s*>$/i.exec(child.value)?.[1];
+    const end = closingTag(child.value);
     const start = open.at(-1);
-    if (end && start?.tag === end.toLowerCase()) {
+    if (start && start.tag === end) {
       pairs.set(start.index, index);
       open.pop();
       continue;
     }
-    const tag = /^<(a|code|pre)(?=[\s>])/i.exec(child.value)?.[1];
-    if (tag && !child.value.endsWith("/>")) open.push({ tag: tag.toLowerCase(), index });
+    // A literal "<a>" in a script or text area cannot start a nested link.
+    if (start && TEXT_ONLY_TAGS.has(start.tag)) continue;
+    const tag = /^<([a-z]+)(?=[\s>])/i.exec(child.value)?.[1]?.toLowerCase();
+    if (!tag || child.value.endsWith("/>")) continue;
+    if (tag === "a" || CODE_TAGS.has(tag) || (lastClose.get(tag) ?? -1) > index) open.push({ tag, index });
   }
   return pairs;
 }

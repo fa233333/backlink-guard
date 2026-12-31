@@ -10,6 +10,17 @@ import { GuardError } from "./types.js";
 
 const stringOption = { type: "string" } as const;
 
+function parseOptions<T extends Record<string, typeof stringOption>>(args: string[], options: T) {
+  const { values, tokens } = parseArgs({ args, options, tokens: true });
+  const seen = new Set<string>();
+  for (const token of tokens) {
+    if (token.kind !== "option") continue;
+    if (seen.has(token.name)) throw new GuardError(`--${token.name} can only be passed once`);
+    seen.add(token.name);
+  }
+  return values;
+}
+
 function fail(error: unknown): never {
   const message = error instanceof Error ? error.message : String(error);
   const token = process.env.GITHUB_TOKEN;
@@ -32,21 +43,16 @@ async function main(): Promise<void> {
   }
   const args = process.argv.slice(3);
   if (command === "check") {
-    const { values } = parseArgs({
-      args,
-      options: {
-        config: stringOption, base: stringOption, head: stringOption,
-        out: stringOption, "fail-on": stringOption,
-        "max-unknown-ratio": { ...stringOption, multiple: true },
-      },
+    const values = parseOptions(args, {
+      config: stringOption, base: stringOption, head: stringOption,
+      out: stringOption, "fail-on": stringOption, "max-unknown-ratio": stringOption,
     });
     const { config, base, head, out = "report", "fail-on": failOn } = values;
     if (!out) throw new GuardError("check --out requires a directory");
     if (failOn === "") throw new GuardError("check --fail-on requires a value");
-    const ratios = values["max-unknown-ratio"] ?? [];
-    if (ratios.length > 1) throw new GuardError("check --max-unknown-ratio can only be passed once");
-    if (ratios[0] === "") throw new GuardError("check --max-unknown-ratio requires a value");
-    const policy = parseCheckPolicy(failOn, ratios[0]);
+    const ratio = values["max-unknown-ratio"];
+    if (ratio === "") throw new GuardError("check --max-unknown-ratio requires a value");
+    const policy = parseCheckPolicy(failOn, ratio);
     if (!config || !base || !head) throw new GuardError("check requires --config, --base, and --head");
     const report = applyPolicy(runCheck({
       configPath: path.resolve(config),
@@ -63,9 +69,8 @@ async function main(): Promise<void> {
     process.exit(exitCode);
   }
   if (command === "collect") {
-    const { values } = parseArgs({
-      args,
-      options: { repo: stringOption, out: stringOption, limit: stringOption, state: stringOption },
+    const values = parseOptions(args, {
+      repo: stringOption, out: stringOption, limit: stringOption, state: stringOption,
     });
     const { repo, out, state } = values;
     const limit = Number(values.limit ?? "100");

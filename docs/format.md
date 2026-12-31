@@ -25,6 +25,8 @@ Each nonblank line holds one JSON object. Use a stable `id` for the source recor
 {"id":"acme/widget#42","url":"https://github.com/acme/widget/issues/42","kind":"issue","body":"See [Linux](https://docs.example.org/widget/setup/#linux)."}
 ```
 
+Both `check` and `collect` validate the snapshot one record at a time. Invalid rows are reported with the file name and physical line number, including blank lines in the count. A final newline is optional.
+
 ## Reference locations
 
 Line and column numbers start at 1. Markdown references point to the link in the text, even when its destination is defined elsewhere. If a label has multiple definitions, the first one wins. HTML links point to the opening `<a>` or `<area>` tag. Repeated links at different locations count separately.
@@ -46,6 +48,8 @@ Each `coverage.sources[]` item keeps `id`, `type`, `location`, `references`, and
 `policy.failOn` lists the active fail policies in the order `new`, `new-unknown`, `unknown`, `empty`. `policy.maxUnknownRatio` is the configured threshold or `null`. `policy.failures` lists one English reason for each triggered condition, or an empty list when none fired.
 
 `--fail-on` accepts those four values and comma-separated combinations. An omitted flag or an empty Action input reports only. `--max-unknown-ratio` is off by default. The threshold fails only when the unknown ratio is greater than the given value. A ratio equal to the threshold passes. When no references were checked, the ratio is `null` and the threshold does not fire; use `--fail-on empty` for that case.
+
+Each command-line option can appear once. Repeating an option such as `--out` or `--state` stops the command before it writes files.
 
 Exit codes:
 
