@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Resolution } from "./types.js";
 import { GuardError } from "./types.js";
-import { isInsideSite, normalizeSitePath, safeDecode } from "./paths.js";
+import { isInsideSite, normalizeSitePath, reportUrl, safeDecode } from "./paths.js";
 
 import { lookupPage, type SiteIndex } from "./html-index.js";
 
@@ -94,6 +94,11 @@ function pageUrl(siteUrl: URL, sitePath: string): URL {
   return base;
 }
 
+function unverifiedRedirect(reason: string, hops: string[], url: URL): Resolution {
+  const finalUrl = reportUrl(url);
+  return { state: "unknown", reason, hops: [...hops, finalUrl], finalUrl, redirected: true };
+}
+
 export function resolveReference(
   target: string,
   siteUrl: URL,
@@ -111,7 +116,7 @@ export function resolveReference(
       return { state: "unknown", reason: "Reference is outside the configured site", hops: [], finalUrl: null, redirected: false };
     }
   } catch (error) {
-    return { state: "unknown", reason: (error as Error).message, hops: [target], finalUrl: null, redirected: false };
+    return { state: "unknown", reason: (error as Error).message, hops: [reportUrl(url)], finalUrl: null, redirected: false };
   }
   let sitePath: string | null;
   let fragment: string;
@@ -119,10 +124,10 @@ export function resolveReference(
     sitePath = normalizeSitePath(siteUrl.pathname, url.pathname);
     fragment = url.hash ? safeDecode(url.hash.slice(1)) : "";
   } catch (error) {
-    return { state: "unknown", reason: (error as Error).message, hops: [target], finalUrl: null, redirected: false };
+    return { state: "unknown", reason: (error as Error).message, hops: [reportUrl(url)], finalUrl: null, redirected: false };
   }
   if (sitePath === null) {
-    return { state: "unknown", reason: "Path is outside the site root", hops: [target], finalUrl: null, redirected: false };
+    return { state: "unknown", reason: "Path is outside the site root", hops: [reportUrl(url)], finalUrl: null, redirected: false };
   }
 
   const hops = [sitePath + (fragment ? `#${fragment}` : "")];
@@ -149,18 +154,10 @@ export function resolveReference(
       return { state: "unknown", reason: "Redirect target is not a valid URL", hops, finalUrl: null, redirected };
     }
     if (nextUrl.protocol !== "http:" && nextUrl.protocol !== "https:") {
-      hops.push(rule);
-      return { state: "unknown", reason: "Redirect target is not a valid URL", hops, finalUrl: rule, redirected };
+      return { state: "unknown", reason: "Redirect target is not a valid URL", hops, finalUrl: null, redirected };
     }
     if (nextUrl.origin !== siteUrl.origin) {
-      hops.push(rule);
-      return {
-        state: "unknown",
-        reason: "Cross-site redirect is not verified",
-        hops,
-        finalUrl: rule,
-        redirected,
-      };
+      return unverifiedRedirect("Cross-site redirect is not verified", hops, nextUrl);
     }
     const absoluteRule = /^https?:\/\//i.test(rule) || rule.startsWith("//") || rule.startsWith("\\\\");
     let nextPath: string | null;
@@ -170,17 +167,10 @@ export function resolveReference(
       if (nextPath && nextUrl.href.includes("#")) fragment = safeDecode(nextUrl.hash.slice(1));
     } catch (error) {
       if (!(error instanceof GuardError)) throw error;
-      return { state: "unknown", reason: error.message, hops: [...hops, rule], finalUrl: rule, redirected };
+      return unverifiedRedirect(error.message, hops, nextUrl);
     }
     if (!nextPath) {
-      if (absoluteRule) hops.push(rule);
-      return {
-        state: "unknown",
-        reason: "Redirect leaves the site root",
-        hops,
-        finalUrl: rule,
-        redirected,
-      };
+      return unverifiedRedirect("Redirect leaves the site root", hops, nextUrl);
     }
     sitePath = nextPath;
     hops.push(sitePath + (fragment ? `#${fragment}` : ""));

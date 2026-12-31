@@ -2,6 +2,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { GuardError } from "./types.js";
 
+export function reportUrl(url: URL | string): string {
+  const clean = new URL(url);
+  clean.username = "";
+  clean.password = "";
+  clean.search = "";
+  return clean.href;
+}
+
 export function resolveFrom(baseDir: string, maybeRelative: string): string {
   return path.resolve(baseDir, maybeRelative);
 }

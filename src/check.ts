@@ -168,7 +168,7 @@ export function runCheck(options: {
         references: refs
           .map((reference) => ({
             sourceId: reference.sourceId,
-            sourceUrl: reference.sourceUrl,
+            sourceUrl: reference.kind === "markdown" ? reference.sourceUrl : stripQuery(reference.sourceUrl),
             file: reference.file,
             line: reference.line,
             column: reference.column,

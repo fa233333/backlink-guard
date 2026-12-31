@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { reportUrl } from "./paths.js";
 import type { Finding, Report } from "./types.js";
 
 function escapeMarkdown(value: string): string {
@@ -16,11 +17,12 @@ function publicFinding(finding: Finding): Finding {
 
 export function stripQuery(value: string): string {
   try {
-    const url = new URL(value);
-    url.search = "";
-    return url.toString();
+    if (value.startsWith("//")) return reportUrl("https:" + value).slice("https:".length);
+    return reportUrl(value);
   } catch {
-    return value;
+    // JSONL sources can also be relative paths. A question mark in an anchor is data.
+    const [path] = value.split("#", 1);
+    return path?.includes("?") ? value.replace(/\?[^#]*/, "") : value;
   }
 }
 
