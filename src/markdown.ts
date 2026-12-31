@@ -3,34 +3,23 @@ import path from "node:path";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
-import { parseFragment, type DefaultTreeAdapterMap } from "parse5";
+import { parseFragment } from "parse5";
 import type { Nodes } from "mdast";
 import type { Reference } from "./types.js";
+import { htmlElements } from "./html-walk.js";
 import { GuardError } from "./types.js";
 
-type HtmlNode = DefaultTreeAdapterMap["node"];
-type HtmlElement = DefaultTreeAdapterMap["element"];
-
-function isHtmlElement(node: HtmlNode): node is HtmlElement {
-  return "tagName" in node;
-}
+const CODE_TAGS = new Set(["pre", "code"]);
 
 function extractHtmlHrefs(html: string) {
   const hrefs: Array<{ href: string; line: number; column: number }> = [];
-  const visit = (node: HtmlNode) => {
-    if (isHtmlElement(node)) {
-      if (node.tagName === "pre" || node.tagName === "code") return;
-      if (node.tagName === "a" || node.tagName === "area") {
-        const href = node.attrs.find((item) => item.name === "href")?.value;
-        const location = node.sourceCodeLocation;
-        if (href && location) hrefs.push({ href, line: location.startLine, column: location.startCol });
-      }
-    }
-    if ("childNodes" in node) {
-      for (const child of node.childNodes) visit(child);
-    }
-  };
-  visit(parseFragment(html, { sourceCodeLocationInfo: true }));
+  const fragment = parseFragment(html, { sourceCodeLocationInfo: true });
+  for (const node of htmlElements(fragment, CODE_TAGS)) {
+    if (node.tagName !== "a" && node.tagName !== "area") continue;
+    const href = node.attrs.find((item) => item.name === "href")?.value;
+    const location = node.sourceCodeLocation;
+    if (href && location) hrefs.push({ href, line: location.startLine, column: location.startCol });
+  }
   return hrefs;
 }
 

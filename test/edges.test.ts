@@ -2,10 +2,18 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "./temp-dir.js";
+import { buildIndex } from "../src/html-index.js";
 import { runCheck } from "../src/check.js";
 import { collectGitHub } from "../src/collect.js";
 
 describe("required edge cases", () => {
+  it("indexes an anchor in deeply nested HTML", () => {
+    const dir = tempDir("deep");
+    const html = "<div>".repeat(7000) + '<h1 id="inner">Heading</h1>' + "</div>".repeat(7000);
+    fs.writeFileSync(path.join(dir, "index.html"), html);
+    expect(buildIndex(dir).pages.get("/")?.[0]?.anchors.has("inner")).toBe(true);
+  }, 15000);
+
   it("counts a duplicated collection record once", () => {
     const dir = tempDir("dup");
     fs.writeFileSync(path.join(dir, "threads.jsonl"), [

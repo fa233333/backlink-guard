@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { parse, type DefaultTreeAdapterMap } from "parse5";
 import { GuardError } from "./types.js";
+import { htmlElements } from "./html-walk.js";
 import { assertInside } from "./paths.js";
 
 type Node = DefaultTreeAdapterMap["node"];
@@ -17,10 +18,6 @@ export interface PageRecord {
 export interface SiteIndex {
   root: string;
   pages: Map<string, PageRecord[]>;
-}
-
-function isElement(node: Node): node is Element {
-  return "tagName" in node;
 }
 
 function attr(node: Element, name: string): string | undefined {
@@ -39,29 +36,26 @@ function collect(
   title: { value: string },
   redirect: { refresh: string | null; canonical: string | null },
 ): void {
-  if (isElement(node)) {
-    const id = attr(node, "id");
+  for (const element of htmlElements(node)) {
+    const id = attr(element, "id");
     if (id) anchors.add(id);
-    if (node.tagName === "a") {
-      const name = attr(node, "name");
+    if (element.tagName === "a") {
+      const name = attr(element, "name");
       if (name) anchors.add(name);
     }
-    if (node.tagName === "meta" && attr(node, "http-equiv")?.toLowerCase() === "refresh") {
-      const content = attr(node, "content");
+    if (element.tagName === "meta" && attr(element, "http-equiv")?.toLowerCase() === "refresh") {
+      const content = attr(element, "content");
       if (content) redirect.refresh = refreshTarget(content);
     }
-    if (node.tagName === "link" && attr(node, "rel")?.toLowerCase() === "canonical") {
-      redirect.canonical = attr(node, "href") ?? null;
+    if (element.tagName === "link" && attr(element, "rel")?.toLowerCase() === "canonical") {
+      redirect.canonical = attr(element, "href") ?? null;
     }
-    if (node.tagName === "title" && !title.value) {
-      title.value = node.childNodes
+    if (element.tagName === "title" && !title.value) {
+      title.value = element.childNodes
         .map((child) => ("value" in child ? child.value : ""))
         .join("")
         .trim();
     }
-  }
-  if ("childNodes" in node) {
-    for (const child of node.childNodes) collect(child, anchors, title, redirect);
   }
 }
 

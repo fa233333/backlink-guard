@@ -65,3 +65,8 @@ describe("Markdown source references", () => {
     expect(links(text)).toEqual([{ target: url, line: 4, column: 1 }]);
   });
 });
+
+it("reads a deeply nested link without overflowing the call stack", () => {
+  const html = "<div>".repeat(7000) + `<a href="${url}">read</a>` + "</div>".repeat(7000);
+  expect(links(html)).toEqual([{ target: url, line: 1, column: 35001 }]);
+}, 15000);
