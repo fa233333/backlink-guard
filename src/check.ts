@@ -137,13 +137,7 @@ export function runCheck(options: {
 
   const onSite = collected.filter((reference) => {
     try {
-      const url = new URL(reference.target);
-      if (url.origin !== config.siteUrl.origin) return false;
-      try {
-        return isInsideSite(config.siteUrl, url);
-      } catch {
-        return url.pathname.includes(config.siteUrl.pathname.replace(/\/$/, ""));
-      }
+      return isInsideSite(config.siteUrl, new URL(reference.target));
     } catch {
       return false;
     }
