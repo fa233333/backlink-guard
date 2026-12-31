@@ -45,6 +45,19 @@ describe("Markdown source references", () => {
     expect(links(text)).toEqual([{ target: url, line: 7, column: 1 }]);
   });
 
+  it.each(["script", "STYLE", "textarea", "title"])(
+    "ignores URL text and literal link tags inside an inline %s element",
+    (tag) => {
+      const prefix = `Example <${tag}>${url} <a href="${url}"></${tag}> See `;
+      expect(links(prefix + url)).toEqual([{ target: url, line: 1, column: prefix.length + 1 }]);
+    },
+  );
+
+  it("keeps code pairs intact around an unmatched script tag", () => {
+    const prefix = `Example <code><script>${url}</code> See `;
+    expect(links(prefix + url)).toEqual([{ target: url, line: 1, column: prefix.length + 1 }]);
+  });
+
   it("locates repeated bare URLs found in a single text node", () => {
     expect(links(`x${url} y${url}\nz${url}`)).toEqual([
       { target: url, line: 1, column: 2 },
