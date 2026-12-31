@@ -1,10 +1,14 @@
 # BacklinkGuard
 
+[中文说明](README.zh.md)
+
 Your docs build passed. Which links did you just break?
 
 BacklinkGuard checks one list of external references against two static documentation builds. It reports references that were valid in the baseline and broken in the candidate. It only covers sources you provide. It does not know about private bookmarks or the rest of the web.
 
 ## Run the demo
+
+Use Node.js 22 or newer. CI runs on Node.js 24.
 
 ```bash
 git clone https://github.com/fa233333/backlink-guard.git
@@ -39,7 +43,7 @@ node dist/cli.js check --config examples/demo/config.json --base examples/demo/b
 3. Keep one trusted snapshot of external Markdown and JSONL sources. Do not take that snapshot from an untrusted pull request.
 4. Run the check against those two build directories.
 
-A read-only pull request template is in `examples/pr-check.yml`. Replace its build commands and output folders with the ones your site uses.
+Start with the [example config and JSONL record](docs/format.md) or adapt the [read-only pull request template](examples/pr-check.yml). Replace the template's build commands and output folders with the ones your site uses.
 
 ## GitHub Action
 
@@ -59,7 +63,7 @@ steps:
 
 The Action installs its own dependencies, writes `backlink-guard-report/`, and sets `new-failures` and `report-path`. `fail-on` accepts `new` or an empty value. Collection stays a separate command and is not part of a pull request check.
 
-## Collect GitHub discussions
+## Collect GitHub issues, pull requests, and comments
 
 ```bash
 node dist/cli.js collect --repo owner/name --out threads.jsonl --limit 100 --state collect-state.json
