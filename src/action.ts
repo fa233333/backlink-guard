@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { runCheck, exitCodeFor, parseFailOn } from "./check.js";
-import { renderMarkdown, renderSummary, writeReport } from "./report.js";
+import { renderStepSummary, renderSummary, writeReport } from "./report.js";
 
 function input(name: string): string {
   return process.env[`INPUT_${name.replace(/ /g, "_").toUpperCase()}`] ?? "";
@@ -26,7 +26,7 @@ async function main(): Promise<void> {
   const report = runCheck({ configPath: path.resolve(config), baseDir: path.resolve(base), headDir: path.resolve(head) });
   const written = writeReport(report, out);
   const summary = process.env.GITHUB_STEP_SUMMARY;
-  if (summary) fs.appendFileSync(summary, renderMarkdown(report));
+  if (summary) fs.appendFileSync(summary, renderStepSummary(report, written.markdownPath));
   console.log(renderSummary(report));
   setOutput("new-failures", String(report.summary.newFailures));
   setOutput("report-path", written.jsonPath);

@@ -4,7 +4,7 @@ import { reportUrl } from "./paths.js";
 import type { Finding, Report } from "./types.js";
 
 function escapeMarkdown(value: string): string {
-  return value.replace(/[\\`*_{}[\]()#+\-.!|<>]/g, "\\$&");
+  return value.replace(/[\r\n]+/g, " ").replace(/[\\`*_{}[\]()#+\-.!|<>]/g, "\\$&");
 }
 
 function publicFinding(finding: Finding): Finding {
@@ -26,8 +26,8 @@ export function stripQuery(value: string): string {
   }
 }
 
-export function renderMarkdown(report: Report): string {
-  const lines = [
+function summaryLines(report: Report): string[] {
+  return [
     "# BacklinkGuard report",
     "",
     report.summary.empty ? "未收录引用" : `References: ${report.summary.references}`,
@@ -41,9 +41,32 @@ export function renderMarkdown(report: Report): string {
     `- Compatible: ${report.summary.compatible}`,
     `- Unknown: ${report.summary.unknown}`,
     "",
-    "## Coverage",
-    "",
   ];
+}
+
+export function renderStepSummary(report: Report, markdownPath: string): string {
+  const limit = 1024 * 1024;
+  if (fs.statSync(markdownPath).size <= limit) return fs.readFileSync(markdownPath, "utf8");
+
+  const header = summaryLines(report);
+  header.push("The full report exceeds the GitHub step summary limit. See `backlink-guard-report/report.md` in the runner workspace.", "");
+  if (report.summary.newFailureTargets) header.push("## New failure targets (limited by summary size)", "");
+  const intro = header.join("\n") + "\n";
+  const lines = [intro];
+  let remaining = limit - Buffer.byteLength(intro);
+  for (const finding of report.findings) {
+    if (finding.verdict !== "new-failure") continue;
+    const line = `- ${escapeMarkdown(stripQuery(finding.target))} (${finding.head.state})\n`;
+    const size = Buffer.byteLength(line);
+    if (size > remaining) continue;
+    lines.push(line);
+    remaining -= size;
+  }
+  return lines.join("");
+}
+
+export function renderMarkdown(report: Report): string {
+  const lines = [...summaryLines(report), "## Coverage", ""];
   for (const source of report.coverage.sources) {
     lines.push(`- ${escapeMarkdown(source.id)} (${escapeMarkdown(source.type)}): ${source.references} references, ${source.skipped} skipped, ${escapeMarkdown(source.location)}`);
   }

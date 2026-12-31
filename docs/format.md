@@ -16,6 +16,8 @@ Line and column numbers start at 1. Markdown references point to the link in the
 
 `report.json` contains `schemaVersion`, `coverage`, `summary`, `findings`, and `warnings`. Coverage locations are relative to the config directory. The checker removes credentials and query strings from HTTP and HTTPS targets, redirect URLs, and JSONL source URLs. It preserves fragments for anchor checks. Keep sensitive data out of fragments and record IDs.
 
+The GitHub Action writes both report files to `backlink-guard-report/` in the runner workspace. If the Markdown report exceeds GitHub's 1 MiB step summary limit, the summary includes totals and the new failure targets that fit. The files remain complete. To retain them after the job ends, upload that directory as an artifact in a subsequent step that also runs on failure.
+
 Exit codes:
 
 - `0` when the check completes and no blocking rule fires
