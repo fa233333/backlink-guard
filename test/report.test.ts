@@ -1,7 +1,7 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { expect, it, onTestFinished } from "vitest";
+import { expect, it } from "vitest";
+import { tempDir } from "./temp-dir.js";
 import { runCheck } from "../src/check.js";
 import { renderMarkdown, renderStepSummary, stripQuery, writeReport } from "../src/report.js";
 
@@ -14,8 +14,7 @@ it("keeps multi-line source fields on a single Markdown list item", () => {
 });
 
 it("skips an oversized target without cutting off later failure targets", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-summary-"));
-  onTestFinished(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("summary");
   const report = runCheck({
     configPath: "examples/demo/config.json", baseDir: "examples/demo/base", headDir: "examples/demo/head",
   });
@@ -36,8 +35,7 @@ it("keeps fragments when removing queries from relative source URLs", () => {
 });
 
 it("removes URL credentials and query strings from sources, targets and failed redirects", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-report-"));
-  onTestFinished(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("report");
   const configPath = path.join(dir, "config.json");
   const site = "https://docs.example.org/project/";
   fs.writeFileSync(configPath, JSON.stringify({

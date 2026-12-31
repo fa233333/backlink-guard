@@ -1,13 +1,13 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { tempDir } from "./temp-dir.js";
 import { runCheck } from "../src/check.js";
 import { collectGitHub } from "../src/collect.js";
 
 describe("required edge cases", () => {
   it("counts a duplicated collection record once", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-dup-"));
+    const dir = tempDir("dup");
     fs.writeFileSync(path.join(dir, "threads.jsonl"), [
       '{"id":"a#1","url":"https://github.com/a/a/issues/1","kind":"issue","body":"https://docs.example.org/widget/install/"}',
       '{"id":"a#1","url":"https://github.com/a/a/issues/1","kind":"issue","body":"https://docs.example.org/widget/install/"}',
@@ -30,7 +30,7 @@ describe("required edge cases", () => {
   });
 
   it("rejects an illegal encoded path as unknown", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-bad-"));
+    const dir = tempDir("bad");
     fs.mkdirSync(path.join(dir, "guide"));
     fs.writeFileSync(path.join(dir, "guide", "a.md"), "[bad](https://docs.example.org/widget/%E0%A4%A/)\n");
     fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
@@ -49,7 +49,7 @@ describe("required edge cases", () => {
   });
 
   it("resumes collection from the saved page", async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-resume-"));
+    const dir = tempDir("resume");
     const stateFile = path.join(dir, "state.json");
     fs.writeFileSync(stateFile, JSON.stringify({ page: 2, written: 1 }));
     const seen: string[] = [];
@@ -82,7 +82,7 @@ describe("required edge cases", () => {
   });
 
   it("follows the next page of issue comments", async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-comments-"));
+    const dir = tempDir("comments");
     const seen: string[] = [];
     const fetchImpl: typeof fetch = async (input) => {
       const url = String(input);
@@ -120,7 +120,7 @@ describe("required edge cases", () => {
   });
 
   it("follows a base-path redirect and a redirect stub to the moved page", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-basepath-"));
+    const dir = tempDir("basepath");
     fs.writeFileSync(path.join(dir, "threads.jsonl"), JSON.stringify({
       id: "example/docs#1",
       url: "https://github.com/example/docs/pull/1",
@@ -155,7 +155,7 @@ describe("required edge cases", () => {
   });
 
   it("treats a protocol-relative redirect as an unverified cross-site hop", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-proto-"));
+    const dir = tempDir("proto");
     fs.mkdirSync(path.join(dir, "guide"));
     fs.writeFileSync(path.join(dir, "guide", "a.md"), "[x](https://docs.example.org/widget/old/)\n");
     fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
@@ -181,7 +181,7 @@ describe("required edge cases", () => {
   });
 
   it("refuses a redirects path that escapes the build directory", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-escape-"));
+    const dir = tempDir("escape");
     fs.writeFileSync(path.join(dir, "outside.json"), JSON.stringify({ "install/": "gone/" }));
     fs.mkdirSync(path.join(dir, "guide"));
     fs.writeFileSync(path.join(dir, "guide", "a.md"), "[x](https://docs.example.org/widget/install/)\n");
@@ -203,8 +203,8 @@ describe("required edge cases", () => {
   });
 
   it("refuses a redirects symlink that escapes the build directory", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-rlink-"));
-    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "blg-secret-"));
+    const dir = tempDir("rlink");
+    const outside = tempDir("secret");
     fs.writeFileSync(path.join(outside, "secret.json"), JSON.stringify({ token: "SUPER_SECRET_VALUE_DO_NOT_LEAK" }));
     fs.mkdirSync(path.join(dir, "guide"));
     fs.writeFileSync(path.join(dir, "guide", "a.md"), "[x](https://docs.example.org/widget/install/)\n");
@@ -226,7 +226,7 @@ describe("required edge cases", () => {
   });
 
   it("does not leak redirect file contents when JSON is invalid", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-leak-"));
+    const dir = tempDir("leak");
     fs.mkdirSync(path.join(dir, "guide"));
     fs.writeFileSync(path.join(dir, "guide", "a.md"), "[x](https://docs.example.org/widget/install/)\n");
     fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
@@ -253,7 +253,7 @@ describe("required edge cases", () => {
   });
 
   it("does not leak config file contents when JSON is invalid", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-cfg-leak-"));
+    const dir = tempDir("cfg-leak");
     fs.writeFileSync(path.join(dir, "config.json"), "SUPER_SECRET_VALUE_DO_NOT_LEAK");
     fs.mkdirSync(path.join(dir, "base"));
     fs.mkdirSync(path.join(dir, "head"));
@@ -272,7 +272,7 @@ describe("required edge cases", () => {
   });
 
   it("rejects a parent-segment redirect that leaves the site prefix", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-dotdot-"));
+    const dir = tempDir("dotdot");
     fs.mkdirSync(path.join(dir, "guide"));
     fs.writeFileSync(path.join(dir, "guide", "a.md"), "[x](https://docs.example.org/widget/old/)\n");
     fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
@@ -300,7 +300,7 @@ describe("required edge cases", () => {
   });
 
   it("follows a relative redirect that stays inside the site", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-dotdot-inside-"));
+    const dir = tempDir("dotdot-inside");
     fs.mkdirSync(path.join(dir, "guide"));
     fs.writeFileSync(path.join(dir, "guide", "a.md"), "[old](https://docs.example.org/widget/old/) and [moved](https://docs.example.org/widget/moved/)\n");
     fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
@@ -335,7 +335,7 @@ describe("required edge cases", () => {
   });
 
   it("accepts a site-relative redirect that omits the site path prefix", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-unprefixed-"));
+    const dir = tempDir("unprefixed");
     fs.mkdirSync(path.join(dir, "guide"));
     fs.writeFileSync(path.join(dir, "guide", "a.md"), "[x](https://docs.example.org/widget/install.html)\n");
     fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
@@ -362,7 +362,7 @@ describe("required edge cases", () => {
   });
 
   it("indexes HTML pages reached through in-tree symlinks", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-symlink-"));
+    const dir = tempDir("symlink");
     fs.mkdirSync(path.join(dir, "guide"));
     fs.writeFileSync(path.join(dir, "guide", "a.md"), "[file](https://docs.example.org/widget/alias.html) and [dir](https://docs.example.org/widget/linked/)\n");
     fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
@@ -387,7 +387,7 @@ describe("required edge cases", () => {
   });
 
   it("indexes a directory through both its path and an in-tree symlink", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-symlink-both-"));
+    const dir = tempDir("symlink-both");
     fs.mkdirSync(path.join(dir, "guide"));
     fs.writeFileSync(path.join(dir, "guide", "a.md"), "[real](https://docs.example.org/widget/real/page.html) and [alias](https://docs.example.org/widget/linked/page.html)\n");
     fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
@@ -411,7 +411,7 @@ describe("required edge cases", () => {
   });
 
   it("stops on a directory symlink cycle and still indexes that directory", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-symlink-cycle-"));
+    const dir = tempDir("symlink-cycle");
     fs.mkdirSync(path.join(dir, "guide"));
     fs.writeFileSync(path.join(dir, "guide", "a.md"), "[page](https://docs.example.org/widget/nested/page.html)\n");
     fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
@@ -434,8 +434,8 @@ describe("required edge cases", () => {
   });
 
   it("reads an in-tree Markdown symlink and skips one that escapes", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-mdlink-"));
-    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "blg-mdout-"));
+    const dir = tempDir("mdlink");
+    const outside = tempDir("mdout");
     fs.mkdirSync(path.join(dir, "guide"));
     fs.writeFileSync(path.join(dir, "guide", "real.md"), "[x](https://docs.example.org/widget/install/)\n");
     fs.symlinkSync(path.join(dir, "guide", "real.md"), path.join(dir, "guide", "alias.md"));
@@ -461,7 +461,7 @@ describe("required edge cases", () => {
   });
 
   it("follows an 8-hop redirect chain and rejects a ninth hop", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-hops-"));
+    const dir = tempDir("hops");
     fs.mkdirSync(path.join(dir, "guide"));
     fs.writeFileSync(path.join(dir, "guide", "a.md"), "[x](https://docs.example.org/widget/h0/)\n");
     fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
@@ -499,7 +499,7 @@ describe("required edge cases", () => {
   });
 
   it("rejects site credentials, duplicate source ids, and a Markdown root that is a file", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-config-"));
+    const dir = tempDir("config");
     fs.writeFileSync(path.join(dir, "empty.jsonl"), "");
     fs.writeFileSync(path.join(dir, "guide.md"), "[x](https://docs.example.org/widget/)\n");
     fs.writeFileSync(path.join(dir, "creds.json"), JSON.stringify({
@@ -526,7 +526,7 @@ describe("required edge cases", () => {
   });
 
   it("skips Markdown under node_modules and .git, and reads .markdown files", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-nm-"));
+    const dir = tempDir("nm");
     fs.mkdirSync(path.join(dir, "guide", "node_modules", "pkg"), { recursive: true });
     fs.mkdirSync(path.join(dir, "guide", ".git"), { recursive: true });
     fs.writeFileSync(path.join(dir, "guide", "a.md"), "[x](https://docs.example.org/widget/install/)\n");
@@ -553,7 +553,7 @@ describe("required edge cases", () => {
   });
 
   it("indexes uppercase .HTML pages", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-html-case-"));
+    const dir = tempDir("html-case");
     fs.mkdirSync(path.join(dir, "guide"));
     fs.writeFileSync(path.join(dir, "guide", "a.md"), "[x](https://docs.example.org/widget/page.HTML)\n");
     fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
@@ -575,7 +575,7 @@ describe("required edge cases", () => {
   });
 
   it("refuses to resume collection when the output file is missing", async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-resume-missing-"));
+    const dir = tempDir("resume-missing");
     const stateFile = path.join(dir, "state.json");
     fs.writeFileSync(stateFile, JSON.stringify({ page: 2, written: 1 }));
     await expect(collectGitHub({
@@ -588,7 +588,7 @@ describe("required edge cases", () => {
   });
 
   it("reports an invalid collection state file cleanly", async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-bad-state-"));
+    const dir = tempDir("bad-state");
     const stateFile = path.join(dir, "state.json");
     fs.writeFileSync(stateFile, "{not json");
     await expect(collectGitHub({
@@ -601,7 +601,7 @@ describe("required edge cases", () => {
   });
 
   it("fills a missing GitHub html_url so the snapshot stays readable", async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-nourl-"));
+    const dir = tempDir("nourl");
     const fetchImpl: typeof fetch = async (input) => {
       if (String(input).includes("/comments")) return new Response("[]", { status: 200 });
       return new Response(JSON.stringify([{ number: 4, body: "no url" }]), { status: 200 });

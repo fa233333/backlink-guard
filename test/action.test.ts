@@ -1,14 +1,8 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { describe, expect, it, onTestFinished } from "vitest";
-
-function workspace() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-action-"));
-  onTestFinished(() => fs.rmSync(dir, { recursive: true, force: true }));
-  return dir;
-}
+import { describe, expect, it } from "vitest";
+import { tempDir } from "./temp-dir.js";
 
 function runAction(dir: string, config: string, head: string, failOn: string) {
   const output = path.join(dir, "outputs");
@@ -47,14 +41,14 @@ describe("GitHub Action reports", () => {
     ["head-fixed", "new", 0, 0],
     ["head", "", 0, 3],
   ] as const)("writes the full report and outputs before exiting for %s with policy '%s'", (head, policy, code, count) => {
-    const result = runAction(workspace(), path.resolve("examples/demo/config.json"), head, policy);
+    const result = runAction(tempDir("action"), path.resolve("examples/demo/config.json"), head, policy);
     expect(result.status).toBe(code);
     expect(result.count).toBe(count);
     expect(result.summary).toBe(result.markdown);
   });
 
   it("keeps the complete files when the UTF-8 summary would exceed the step limit", () => {
-    const dir = workspace();
+    const dir = tempDir("action");
     const config = path.join(dir, "config.json");
     const site = "https://docs.example.org/widget/";
     fs.writeFileSync(config, JSON.stringify({ site, sources: [{ type: "jsonl", id: "issues", file: "issues.jsonl" }] }));
