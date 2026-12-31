@@ -4,9 +4,26 @@
 
 `site` is the documentation root URL. It must be an `http` or `https` URL without credentials. `sources` contains `markdown` roots or `jsonl` files, and each source `id` must be unique. Markdown roots include `.md` and `.markdown` files and skip `node_modules` and `.git`. `redirects` names the optional redirect file inside each build directory. The path must stay inside that directory.
 
+The [demo configuration](../examples/demo/config.json) reads a Markdown directory and a JSONL file next to the config. Omit either source if you only have one.
+
+```json
+{
+  "site": "https://docs.example.org/widget/",
+  "sources": [
+    { "type": "markdown", "id": "community/guide", "root": "./guide" },
+    { "type": "jsonl", "id": "discussions", "file": "./threads.jsonl" }
+  ],
+  "redirects": "redirects.json"
+}
+```
+
 ## JSONL
 
-Each line is `{"id","url","kind","body"}`.
+Each nonblank line holds one JSON object. Use a stable `id` for the source record and its original URL in `url`. The checker extracts links from `body`. All four fields are strings. Supported kinds are `issue`, `pull`, `comment`, `tutorial`, and `jsonl`.
+
+```jsonl
+{"id":"acme/widget#42","url":"https://github.com/acme/widget/issues/42","kind":"issue","body":"See [Linux](https://docs.example.org/widget/setup/#linux)."}
+```
 
 ## Reference locations
 
