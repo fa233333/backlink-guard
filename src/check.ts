@@ -135,13 +135,7 @@ function createSuggestionFinder(index: SiteIndex, site: URL, redirects: Redirect
 
 function isOnSite(reference: Reference, siteUrl: URL): boolean {
   try {
-    const url = new URL(reference.target);
-    if (url.origin !== siteUrl.origin) return false;
-    try {
-      return isInsideSite(siteUrl, url);
-    } catch {
-      return url.pathname.includes(siteUrl.pathname.replace(/\/$/, ""));
-    }
+    return isInsideSite(siteUrl, new URL(reference.target));
   } catch {
     return false;
   }

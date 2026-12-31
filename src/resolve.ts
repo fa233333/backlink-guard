@@ -52,8 +52,14 @@ export function loadRedirects(buildRoot: string, configuredName: string | null):
 }
 
 function normalizeRedirectKey(value: string): string {
-  const trimmed = value.replace(/^\/+/, "");
-  return `/${trimmed}`;
+  // Match the decoded routes in the HTML index, including literal percent signs.
+  let route = value;
+  try {
+    route = decodeURIComponent(value);
+  } catch {
+    // Generators can also emit file names like "100%" without URL encoding.
+  }
+  return "/" + route.replace(/^\/+/, "");
 }
 
 function hasParentSegment(rule: string): boolean {
@@ -78,9 +84,9 @@ function siteRelativeRedirect(siteUrl: URL, rawPath: string, allowUnprefixed: bo
 }
 
 function redirectRule(rules: Map<string, string>, sitePath: string, siteUrl: URL): string | undefined {
-  const slashless = sitePath.endsWith("/") && sitePath !== "/" ? sitePath.slice(0, -1) : sitePath;
+  const slashless = sitePath.replace(/\/$/, "");
   const slashed = sitePath.endsWith("/") ? sitePath : `${sitePath}/`;
-  const prefix = siteUrl.pathname.endsWith("/") ? siteUrl.pathname.slice(0, -1) : siteUrl.pathname;
+  const prefix = safeDecode(siteUrl.pathname).replace(/\/$/, "");
   const match = (base: string) => rules.get(base + sitePath)
     ?? rules.get(base + slashed)
     ?? rules.get(base + slashless);
@@ -152,10 +158,10 @@ export function resolveReference(
     if (nextUrl.origin !== siteUrl.origin) {
       return unverifiedRedirect("Cross-site redirect is not verified", hops, nextUrl);
     }
-    const absoluteRule = /^https?:\/\//i.test(rule) || rule.startsWith("//") || rule.startsWith("\\\\");
+    const localPath = /^\/(?![/\\])/.test(rule.trim());
     let nextPath: string | null;
     try {
-      nextPath = siteRelativeRedirect(siteUrl, nextUrl.pathname, !absoluteRule && !hasParentSegment(rule));
+      nextPath = siteRelativeRedirect(siteUrl, nextUrl.pathname, localPath && !hasParentSegment(rule));
       // URL.hash is empty for both an omitted fragment and an explicit trailing "#".
       if (nextPath && nextUrl.href.includes("#")) fragment = safeDecode(nextUrl.hash.slice(1));
     } catch (error) {

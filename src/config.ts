@@ -51,6 +51,11 @@ export function loadConfig(configPath: string): CheckConfig {
   if (siteUrl.username || siteUrl.password) {
     throw new GuardError("Config site must not include credentials");
   }
+  try {
+    decodeURIComponent(siteUrl.pathname);
+  } catch {
+    throw new GuardError("Config site path has invalid percent encoding");
+  }
   if (!Array.isArray(config.sources) || config.sources.length === 0) {
     throw new GuardError("Config sources must be a non-empty array");
   }
