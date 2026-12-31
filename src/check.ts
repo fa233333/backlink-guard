@@ -125,7 +125,7 @@ export function runCheck(options: {
   const coverageSources: Report["coverage"]["sources"] = [];
   for (const source of config.sources) {
     const loaded = source.type === "markdown" ? readMarkdownTree(source.root, source.id) : readJsonl(source.file, source.id);
-    collected.push(...loaded.references);
+    for (const reference of loaded.references) collected.push(reference);
     coverageSources.push({
       id: source.id,
       type: source.type,

@@ -170,14 +170,13 @@ export function readMarkdownTree(root: string, sourceId: string): { references: 
   for (const file of files) {
     const text = fs.readFileSync(file, "utf8");
     const relative = path.relative(root, file).split(path.sep).join("/");
-    references.push(
-      ...extractMarkdown(text, {
-        sourceId,
-        sourceUrl: relative,
-        file: relative,
-        kind: "markdown",
-      }),
-    );
+    const extracted = extractMarkdown(text, {
+      sourceId,
+      sourceUrl: relative,
+      file: relative,
+      kind: "markdown",
+    });
+    for (const reference of extracted) references.push(reference);
   }
   return { references, skipped };
 }

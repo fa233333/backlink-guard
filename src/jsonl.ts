@@ -32,7 +32,7 @@ export function readJsonl(file: string, sourceId: string): { references: Referen
       kind: row.kind as SourceKind,
     });
     if (extracted.length === 0) skipped += 1;
-    references.push(...extracted);
+    for (const reference of extracted) references.push(reference);
   });
   return { references, skipped };
 }
