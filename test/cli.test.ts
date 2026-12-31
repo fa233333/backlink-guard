@@ -1,6 +1,8 @@
 import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 const root = path.resolve(".");
 
@@ -9,6 +11,23 @@ function cli(args: string[]) {
 }
 
 describe("cli exit codes", () => {
+  it.for([["--state"], ["--state", ""], ["--staet", "state.json"]])(
+    "rejects invalid collection arguments %j before truncating the snapshot",
+    (args) => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-cli-"));
+      onTestFinished(() => fs.rmSync(dir, { recursive: true, force: true }));
+      const out = path.join(dir, "threads.jsonl");
+      fs.writeFileSync(out, "preserve me");
+      const result = spawnSync(process.execPath, [
+        "--import=data:text/javascript,globalThis.fetch=undefined",
+        path.join(root, "dist/cli.js"), "collect", "--repo", "acme/widget", "--out", out, ...args,
+      ], { cwd: dir, encoding: "utf8" });
+      expect(result.status).toBe(2);
+      expect(fs.readFileSync(out, "utf8")).toBe("preserve me");
+      expect(result.stderr).toContain(args[0]);
+    },
+  );
+
   it("returns 1 when --fail-on new finds new failures", () => {
     const result = cli(["check", "--config", "examples/demo/config.json", "--base", "examples/demo/base", "--head", "examples/demo/head", "--out", "report/cli-new", "--fail-on", "new"]);
     expect(result.status).toBe(1);

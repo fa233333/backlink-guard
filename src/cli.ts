@@ -1,15 +1,12 @@
 #!/usr/bin/env node
 import path from "node:path";
+import { parseArgs } from "node:util";
 import { runCheck, exitCodeFor, parseFailOn } from "./check.js";
 import { renderSummary, writeReport } from "./report.js";
 import { collectGitHub } from "./collect.js";
 import { GuardError } from "./types.js";
 
-function arg(flag: string): string | undefined {
-  const index = process.argv.indexOf(flag);
-  if (index === -1) return undefined;
-  return process.argv[index + 1];
-}
+const stringOption = { type: "string" } as const;
 
 function fail(error: unknown): never {
   const message = error instanceof Error ? error.message : String(error);
@@ -20,16 +17,18 @@ function fail(error: unknown): never {
 
 async function main(): Promise<void> {
   const command = process.argv[2];
+  const args = process.argv.slice(3);
   if (command === "check") {
-    const config = arg("--config");
-    const base = arg("--base");
-    const head = arg("--head");
-    const out = arg("--out") ?? "report";
-    const failOnIndex = process.argv.indexOf("--fail-on");
-    const failOn = failOnIndex === -1 ? undefined : process.argv[failOnIndex + 1];
-    if (failOnIndex !== -1 && (!failOn || failOn.startsWith("--"))) {
-      throw new GuardError('check --fail-on requires "new"');
-    }
+    const { values } = parseArgs({
+      args,
+      options: {
+        config: stringOption, base: stringOption, head: stringOption,
+        out: stringOption, "fail-on": stringOption,
+      },
+    });
+    const { config, base, head, out = "report", "fail-on": failOn } = values;
+    if (!out) throw new GuardError("check --out requires a directory");
+    if (failOn === "") throw new GuardError('check --fail-on requires "new"');
     const failOnNew = parseFailOn(failOn);
     if (!config || !base || !head) throw new GuardError("check requires --config, --base, and --head");
     const report = runCheck({
@@ -43,11 +42,14 @@ async function main(): Promise<void> {
     process.exit(exitCodeFor(report, failOnNew));
   }
   if (command === "collect") {
-    const repo = arg("--repo");
-    const out = arg("--out");
-    const limit = Number(arg("--limit") ?? "100");
-    const state = arg("--state");
+    const { values } = parseArgs({
+      args,
+      options: { repo: stringOption, out: stringOption, limit: stringOption, state: stringOption },
+    });
+    const { repo, out, state } = values;
+    const limit = Number(values.limit ?? "100");
     if (!repo || !out) throw new GuardError("collect requires --repo and --out");
+    if (state === "") throw new GuardError("collect --state requires a file");
     if (!Number.isInteger(limit) || limit < 1) throw new GuardError("collect --limit must be a positive integer");
     const result = await collectGitHub({
       repo,
