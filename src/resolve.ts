@@ -74,22 +74,24 @@ function siteRelativeRedirect(siteUrl: URL, rawPath: string, allowUnprefixed: bo
   // A leading-slash target that omits the site prefix is site-relative.
   // Do not apply that reading after `..` has already climbed out of the prefix:
   // the URL parser removes the climb before this pathname is checked.
-  if (!allowUnprefixed || pathName.split("/").includes("..")) return null;
-  return pathName;
+  return allowUnprefixed ? normalizeSitePath("/", pathName) : null;
 }
 
 function redirectRule(rules: Map<string, string>, sitePath: string, siteUrl: URL): string | undefined {
   const slashless = sitePath.endsWith("/") && sitePath !== "/" ? sitePath.slice(0, -1) : sitePath;
   const slashed = sitePath.endsWith("/") ? sitePath : `${sitePath}/`;
   const prefix = siteUrl.pathname.endsWith("/") ? siteUrl.pathname.slice(0, -1) : siteUrl.pathname;
-  return rules.get(sitePath)
-    ?? rules.get(slashed)
-    ?? rules.get(slashless)
-    ?? (prefix && prefix !== "/" ? rules.get(`${prefix}${sitePath}`) ?? rules.get(`${prefix}${slashed}`) : undefined);
+  const match = (base: string) => rules.get(base + sitePath)
+    ?? rules.get(base + slashed)
+    ?? rules.get(base + slashless);
+  return match("") ?? (prefix ? match(prefix) : undefined);
 }
 
 function pageUrl(siteUrl: URL, sitePath: string): URL {
-  return new URL(sitePath.replace(/^\//, ""), siteUrl);
+  // The index stores decoded paths. Keep literal #, ? and % inside their path segments.
+  const base = new URL(siteUrl.origin);
+  base.pathname = siteUrl.pathname.replace(/\/$/, "") + sitePath.split("/").map(encodeURIComponent).join("/");
+  return base;
 }
 
 export function resolveReference(
@@ -142,8 +144,7 @@ export function resolveReference(
     try {
       if (/^https?:\/\//i.test(rule)) nextUrl = new URL(rule);
       else if (rule.startsWith("/")) nextUrl = new URL(rule, siteUrl.origin);
-      else if (fromPage) nextUrl = new URL(rule, pageUrl(siteUrl, sitePath));
-      else nextUrl = new URL(rule, siteUrl);
+      else nextUrl = new URL(rule, pageUrl(siteUrl, fromPage ? sitePath : "/"));
     } catch {
       return { state: "unknown", reason: "Redirect target is not a valid URL", hops, finalUrl: null, redirected };
     }
@@ -162,8 +163,17 @@ export function resolveReference(
       };
     }
     const absoluteRule = /^https?:\/\//i.test(rule) || rule.startsWith("//") || rule.startsWith("\\\\");
-    if (absoluteRule && !isInsideSite(siteUrl, nextUrl)) {
-      hops.push(rule);
+    let nextPath: string | null;
+    try {
+      nextPath = siteRelativeRedirect(siteUrl, nextUrl.pathname, !absoluteRule && !hasParentSegment(rule));
+      // URL.hash is empty for both an omitted fragment and an explicit trailing "#".
+      if (nextPath && nextUrl.href.includes("#")) fragment = safeDecode(nextUrl.hash.slice(1));
+    } catch (error) {
+      if (!(error instanceof GuardError)) throw error;
+      return { state: "unknown", reason: error.message, hops: [...hops, rule], finalUrl: rule, redirected };
+    }
+    if (!nextPath) {
+      if (absoluteRule) hops.push(rule);
       return {
         state: "unknown",
         reason: "Redirect leaves the site root",
@@ -172,12 +182,7 @@ export function resolveReference(
         redirected,
       };
     }
-    const nextPath = siteRelativeRedirect(siteUrl, nextUrl.pathname, !hasParentSegment(rule));
-    if (!nextPath) {
-      return { state: "unknown", reason: "Redirect leaves the site root", hops, finalUrl: rule, redirected };
-    }
     sitePath = nextPath;
-    if (nextUrl.hash) fragment = safeDecode(nextUrl.hash.slice(1));
     hops.push(sitePath + (fragment ? `#${fragment}` : ""));
     if (seen.has(sitePath)) {
       return { state: "unknown", reason: "Redirect loop", hops, finalUrl: null, redirected };
