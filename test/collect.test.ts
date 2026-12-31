@@ -173,3 +173,36 @@ describe("resume identity and consistency", () => {
     expect(await collectGitHub(options)).toEqual({ written: 1, complete: true });
   });
 });
+
+describe("limits and retries", () => {
+  it("remembers completion when the last issue exactly filled the limit", async () => {
+    const options = { ...fixture(), limit: 1, fetchImpl: async () => Response.json([{ number: 1, comments: 0 }]) };
+    expect(await collectGitHub(options)).toEqual({ written: 1, complete: true });
+    expect(await collectGitHub(options)).toEqual({ written: 1, complete: true });
+  });
+
+  it.each([
+    [{ "retry-after": "7" }, 7000],
+    [{ "retry-after": "Fri, 01 Jan 2027 00:00:20 GMT" }, 20000],
+    [{ "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1798761630" }, 30000],
+  ] as const)("honors GitHub timing headers %j before retrying", async (headers, delay) => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2027-01-01T00:00:00Z"));
+    onTestFinished(() => clock.mockRestore());
+    const sleep = vi.fn(async (_ms: number) => {});
+    let calls = 0;
+    const fetchImpl: typeof fetch = async () => ++calls === 1
+      ? new Response(null, { status: 403, headers }) : Response.json([]);
+    await collectGitHub({ ...fixture(), sleep, fetchImpl });
+    expect(sleep.mock.calls).toEqual([[delay]]);
+    expect(calls).toBe(2);
+  });
+
+  it("does not sleep again after the last rate-limited response", async () => {
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 429 }));
+    const delays: number[] = [];
+    const sleep = async (ms: number) => { delays.push(ms); };
+    await expect(collectGitHub({ ...fixture(), sleep, fetchImpl })).rejects.toThrow(/retries exhausted/);
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    expect(delays).toEqual([60000, 120000]);
+  });
+});

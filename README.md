@@ -69,7 +69,9 @@ The collector reads public issues, pull requests, and ordinary comments. It pagi
 
 Keep the JSONL output and state file together, using different paths. To resume after hitting the limit, rerun the command with the same repository, the same files, and a larger `--limit`. The limit counts records already written. Without an existing state file, a fresh run replaces the output after validating the first page.
 
-Each checkpoint records the repository, issue page, and number of records written. Older checkpoints still work when the JSONL records match the repository. If collection stops during a page, a retry reads that page again and skips IDs already saved. Keep a separate copy of any snapshot you want to retain.
+Each checkpoint records the repository, issue page, record count, and completion status. Older checkpoints still work when the JSONL records match the repository. If collection stops during a page, a retry reads that page again and skips IDs already saved. A completed checkpoint reuses the existing snapshot. Choose new output and state paths to collect a fresh snapshot.
+
+Rate-limited requests get up to two retries. The collector uses GitHub's `Retry-After` or primary limit reset time when available. Otherwise, it waits one minute and then two minutes. Ordinary permission errors fail immediately.
 
 ## What it checks
 
