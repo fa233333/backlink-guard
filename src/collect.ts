@@ -17,15 +17,6 @@ interface CollectState {
   written: number;
 }
 
-interface GitHubItem {
-  number?: number;
-  html_url?: string;
-  body?: string | null;
-  pull_request?: unknown;
-  id?: number;
-  issue_url?: string;
-}
-
 function headers(token?: string): Record<string, string> {
   const result: Record<string, string> = {
     Accept: "application/vnd.github+json",
@@ -55,6 +46,31 @@ async function request(url: string, options: CollectOptions): Promise<Response> 
 
 function hasNextPage(response: Response): boolean {
   return /;\s*rel="next"/i.test(response.headers.get("link") ?? "");
+}
+
+async function readPage(response: Response, kind: "issue" | "comment") {
+  if (!response.ok) {
+    const label = kind === "issue" ? "GitHub request" : "GitHub comment request";
+    throw new GuardError(`${label} failed with ${response.status}`);
+  }
+  const message = `GitHub returned invalid ${kind} data`;
+  let parsed: unknown;
+  try {
+    parsed = await response.json();
+  } catch {
+    throw new GuardError(message);
+  }
+  if (!Array.isArray(parsed)) throw new GuardError(message);
+  return parsed.map((entry: unknown) => {
+    if (!entry || typeof entry !== "object") throw new GuardError(message);
+    const row = entry as Record<string, unknown>;
+    const id = kind === "issue" ? row.number : row.id;
+    const body = row.body ?? "";
+    const url = row.html_url ?? "";
+    if (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1
+      || typeof body !== "string" || typeof url !== "string") throw new GuardError(message);
+    return { id, body, url, pull: Boolean(row.pull_request), hasComments: row.comments !== 0 };
+  });
 }
 
 function readExistingIds(outFile: string) {
@@ -102,7 +118,6 @@ export async function collectGitHub(options: CollectOptions): Promise<{ written:
 
   fs.mkdirSync(path.dirname(options.outFile), { recursive: true });
   if (options.stateFile) fs.mkdirSync(path.dirname(options.stateFile), { recursive: true });
-  if (!resuming) fs.writeFileSync(options.outFile, "");
   const snapshot = resuming ? readExistingIds(options.outFile) : { ids: new Set<string>(), separator: "" };
   if (snapshot.ids.size < state.written) {
     throw new GuardError("Cannot resume collection: output has fewer records than the saved state");
@@ -113,8 +128,8 @@ export async function collectGitHub(options: CollectOptions): Promise<{ written:
     if (options.stateFile) fs.writeFileSync(options.stateFile, JSON.stringify(state));
   };
 
-  const appendRecord = (record: { id: string; url: string | undefined; kind: string; body: string }) => {
-    if (!record.url || snapshot.ids.has(record.id)) return;
+  const appendRecord = (record: { id: string; url: string; kind: string; body: string }) => {
+    if (snapshot.ids.has(record.id)) return;
     fs.appendFileSync(options.outFile, `${snapshot.separator}${JSON.stringify(record)}\n`);
     snapshot.separator = "";
     snapshot.ids.add(record.id);
@@ -126,8 +141,9 @@ export async function collectGitHub(options: CollectOptions): Promise<{ written:
   while (state.written < options.limit) {
     const url = `https://api.github.com/repos/${options.repo}/issues?state=all&per_page=100&page=${state.page}`;
     const response = await request(url, options);
-    if (!response.ok) throw new GuardError(`GitHub request failed with ${response.status}`);
-    const items = await response.json() as GitHubItem[];
+    const items = await readPage(response, "issue");
+    // Keep the previous snapshot intact until the first page is usable.
+    if (!resuming && state.page === 1) fs.writeFileSync(options.outFile, "");
     if (!items.length && !hasNextPage(response)) {
       complete = true;
       saveState();
@@ -140,14 +156,15 @@ export async function collectGitHub(options: CollectOptions): Promise<{ written:
         stoppedAtLimit = true;
         break;
       }
-      const issueId = `${options.repo}#${item.number}`;
+      const issueId = `${options.repo}#${item.id}`;
+      const issueUrl = `https://github.com/${options.repo}/issues/${item.id}`;
       appendRecord({
         id: issueId,
-        url: item.html_url ?? (item.number != null ? `https://github.com/${options.repo}/issues/${item.number}` : undefined),
-        kind: item.pull_request ? "pull" : "issue",
-        body: item.body ?? "",
+        url: item.url || issueUrl,
+        kind: item.pull ? "pull" : "issue",
+        body: item.body,
       });
-      if (!item.number) continue;
+      if (!item.hasComments) continue;
 
       let commentPage = 1;
       let moreComments = true;
@@ -156,21 +173,19 @@ export async function collectGitHub(options: CollectOptions): Promise<{ written:
           stoppedAtLimit = true;
           break;
         }
-        const commentsUrl = `https://api.github.com/repos/${options.repo}/issues/${item.number}/comments?per_page=100&page=${commentPage}`;
+        const commentsUrl = `https://api.github.com/repos/${options.repo}/issues/${item.id}/comments?per_page=100&page=${commentPage}`;
         const commentsResponse = await request(commentsUrl, options);
-        if (!commentsResponse.ok) throw new GuardError(`GitHub comment request failed with ${commentsResponse.status}`);
-        const comments = await commentsResponse.json() as GitHubItem[];
+        const comments = await readPage(commentsResponse, "comment");
         for (const comment of comments) {
           if (state.written >= options.limit) {
             stoppedAtLimit = true;
             break;
           }
-          const commentId = `${options.repo}#${item.number}/comment-${comment.id}`;
           appendRecord({
-            id: commentId,
-            url: comment.html_url ?? (comment.id != null ? `https://github.com/${options.repo}/issues/${item.number}#issuecomment-${comment.id}` : undefined),
+            id: `${issueId}/comment-${comment.id}`,
+            url: comment.url || `${issueUrl}#issuecomment-${comment.id}`,
             kind: "comment",
-            body: comment.body ?? "",
+            body: comment.body,
           });
         }
         if (stoppedAtLimit) break;

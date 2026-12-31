@@ -75,3 +75,46 @@ describe("collection checkpoints", () => {
     ]);
   });
 });
+
+describe("GitHub page handling", () => {
+  it.each([
+    ["permission denied", () => new Response("denied", { status: 403 })],
+    ["invalid JSON", () => new Response("PRIVATE-RESPONSE")],
+    ["object instead of list", () => Response.json({ message: "PRIVATE-RESPONSE" })],
+    ["issue without a number", () => Response.json([{ html_url: "PRIVATE-RESPONSE" }])],
+    ["invalid body", () => Response.json([{ number: 2, body: {} }])],
+  ] as const)("preserves the previous snapshot on a failed first page (%s)", async (_, response) => {
+    const options = fixture();
+    fs.writeFileSync(options.outFile, "previous snapshot");
+    await expect(collectGitHub({ ...options, fetchImpl: async () => response() }))
+      .rejects.toThrow(/^GitHub (request failed|returned invalid)/);
+    expect(fs.readFileSync(options.outFile, "utf8")).toBe("previous snapshot");
+    expect(fs.existsSync(options.stateFile)).toBe(false);
+  });
+
+  it("keeps an interrupted issue resumable when the comment page is invalid", async () => {
+    const options = fixture();
+    const fetchImpl: typeof fetch = async (input) => String(input).includes("/comments")
+      ? Response.json([{ body: "missing id", html_url: "https://example.org" }])
+      : Response.json([{ number: 2 }]);
+    await expect(collectGitHub({ ...options, fetchImpl })).rejects.toThrow(/invalid comment/);
+    expect(ids(options.outFile)).toEqual(["acme/widget#2"]);
+    const retry: typeof fetch = async (input) => String(input).includes("/comments")
+      ? Response.json([{ id: 5 }]) : Response.json([{ number: 2 }]);
+    await collectGitHub({ ...options, fetchImpl: retry });
+    expect(ids(options.outFile)).toEqual(["acme/widget#2", "acme/widget#2/comment-5"]);
+  });
+
+  it("does not request empty comment lists and completes at the exact limit", async () => {
+    const options = fixture();
+    const calls: string[] = [];
+    const fetchImpl: typeof fetch = async (input) => {
+      calls.push(String(input));
+      if (String(input).includes("/comments")) return Response.json([]);
+      return Response.json([{ number: 1, comments: 0 }, { number: 2, comments: 0 }]);
+    };
+    const result = await collectGitHub({ ...options, fetchImpl, limit: 2 });
+    expect(calls).toHaveLength(1);
+    expect(result).toEqual({ written: 2, complete: true });
+  });
+});
