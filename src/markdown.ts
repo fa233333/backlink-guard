@@ -15,19 +15,43 @@ function isHtmlElement(node: HtmlNode): node is HtmlElement {
   return "tagName" in node;
 }
 
-function extractHtmlHrefs(html: string): string[] {
-  const hrefs: string[] = [];
+function extractHtmlHrefs(html: string) {
+  const hrefs: Array<{ href: string; line: number; column: number }> = [];
   const visit = (node: HtmlNode) => {
-    if (isHtmlElement(node) && (node.tagName === "a" || node.tagName === "area")) {
-      const href = node.attrs.find((item) => item.name === "href")?.value;
-      if (href) hrefs.push(href);
+    if (isHtmlElement(node)) {
+      if (node.tagName === "pre" || node.tagName === "code") return;
+      if (node.tagName === "a" || node.tagName === "area") {
+        const href = node.attrs.find((item) => item.name === "href")?.value;
+        const location = node.sourceCodeLocation;
+        if (href && location) hrefs.push({ href, line: location.startLine, column: location.startCol });
+      }
     }
     if ("childNodes" in node) {
       for (const child of node.childNodes) visit(child);
     }
   };
-  visit(parseFragment(html));
+  visit(parseFragment(html, { sourceCodeLocationInfo: true }));
   return hrefs;
+}
+
+// Inline HTML tags and their Markdown contents are separate sibling nodes.
+// Only skip matched pairs, so a stray opening tag cannot hide later links.
+function inlineHtmlPairs(children: readonly Nodes[]) {
+  const pairs = new Map<number, number>();
+  const open: Array<{ tag: string; index: number }> = [];
+  for (const [index, child] of children.entries()) {
+    if (child.type !== "html") continue;
+    const end = /^<\/(a|code|pre)\s*>$/i.exec(child.value)?.[1];
+    const start = open.at(-1);
+    if (end && start?.tag === end.toLowerCase()) {
+      pairs.set(start.index, index);
+      open.pop();
+      continue;
+    }
+    const tag = /^<(a|code|pre)(?=[\s>])/i.exec(child.value)?.[1];
+    if (tag && !child.value.endsWith("/>")) open.push({ tag: tag.toLowerCase(), index });
+  }
+  return pairs;
 }
 
 const BARE_URL = /https?:\/\/[^\s<>"'`]+/g;
@@ -46,9 +70,15 @@ export function extractMarkdown(text: string, meta: Omit<Reference, "line" | "co
   });
   const definitions = new Map<string, string>();
   walk(tree, (node) => {
-    if (node.type === "definition") definitions.set(node.identifier, node.url);
+    if (node.type === "definition" && !definitions.has(node.identifier)) definitions.set(node.identifier, node.url);
   });
   const refs: Reference[] = [];
+  let sourceLines: string[] | undefined;
+  // Markdown removes container prefixes (e.g. "> ") from continuation lines.
+  const lineOffset = (line: number, content: string) => {
+    sourceLines ??= text.split(/\r\n?|\n/);
+    return Math.max(0, sourceLines[line - 1]?.indexOf(content) ?? 0);
+  };
   const push = (url: string, line: number, column: number) => {
     refs.push({ ...meta, target: url, line, column });
   };
@@ -57,7 +87,12 @@ export function extractMarkdown(text: string, meta: Omit<Reference, "line" | "co
     const line = node.position?.start.line ?? 1;
     const column = node.position?.start.column ?? 1;
     if (node.type === "html") {
-      for (const href of extractHtmlHrefs(node.value)) push(href, line, column);
+      const lines = node.value.split(/\r\n?|\n/);
+      for (const link of extractHtmlHrefs(node.value)) {
+        const linkLine = line + link.line - 1;
+        const offset = link.line === 1 ? column - 1 : lineOffset(linkLine, lines[link.line - 1] ?? "");
+        push(link.href, linkLine, offset + link.column);
+      }
       return;
     }
     if (node.type === "link" && node.url) push(node.url, line, column);
@@ -65,14 +100,28 @@ export function extractMarkdown(text: string, meta: Omit<Reference, "line" | "co
       const url = definitions.get(node.identifier);
       if (url) push(url, line, column);
     }
-    if (node.type === "text" && !insideLink) {
-      for (const match of node.value.matchAll(BARE_URL)) {
-        push(match[0].replace(/[),.;]+$/, ""), line, column);
-      }
+    if (node.type === "text" && !insideLink && node.value.includes("http")) {
+      node.value.split(/\r\n?|\n/).forEach((content, i) => {
+        for (const match of content.matchAll(BARE_URL)) {
+          const offset = i === 0 ? column - 1 : lineOffset(line + i, content);
+          push(match[0].replace(/[),.;]+$/, ""), line + i, offset + match.index + 1);
+        }
+      });
     }
     if ("children" in node && Array.isArray(node.children)) {
       const nextInside = insideLink || node.type === "link" || node.type === "linkReference";
-      for (const child of node.children) visit(child as Nodes, nextInside);
+      const inline = node.type !== "root" && node.type !== "blockquote" && node.type !== "listItem"
+        && node.type !== "footnoteDefinition";
+      let pairs: Map<number, number> | undefined;
+      let skipThrough = -1;
+      for (const [index, child] of node.children.entries()) {
+        if (index <= skipThrough) continue;
+        visit(child as Nodes, nextInside);
+        if (inline && child.type === "html") {
+          pairs ??= inlineHtmlPairs(node.children);
+          skipThrough = pairs.get(index) ?? index;
+        }
+      }
     }
   };
   visit(tree, false);

@@ -8,6 +8,10 @@
 
 Each line is `{"id","url","kind","body"}`.
 
+## Reference locations
+
+Line and column numbers start at 1. Markdown references point to the link in the text, even when its destination is defined elsewhere. If a label has multiple definitions, the first one wins. HTML links point to the opening `<a>` or `<area>` tag. Repeated links at different locations count separately.
+
 ## Report
 
 `report.json` contains `schemaVersion`, `coverage`, `summary`, `findings`, and `warnings`. Coverage locations are relative to the config directory. The checker removes credentials and query strings from HTTP and HTTPS targets, redirect URLs, and JSONL source URLs. It preserves fragments for anchor checks. Keep sensitive data out of fragments and record IDs.
