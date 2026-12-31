@@ -103,7 +103,10 @@ describe("boundaries and failures", () => {
     const markdown = renderMarkdown(report);
     expect(markdown).not.toContain("<script>");
     expect(markdown).toContain("BacklinkGuard report");
+    expect(markdown).toContain("## Scope");
     expect(markdown).toContain("## Coverage");
+    expect(markdown).toContain("This report only covers the sources provided in the config. It does not measure how many external links exist elsewhere.");
+    expect(markdown).toContain("Unverified references are not confirmed to be working.");
   });
 
   it("keeps absolute source paths and query strings out of the written report", () => {
@@ -175,6 +178,106 @@ describe("boundaries and failures", () => {
       now: "2026-12-26T00:00:00.000Z",
     });
     expect(report.summary.unknown).toBe(1);
+  });
+
+  it("counts scope by config source and keeps filtered links out of markdown", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-scope-"));
+    fs.mkdirSync(path.join(dir, "guide"));
+    fs.writeFileSync(path.join(dir, "guide", "a.md"), [
+      "[on](https://docs.example.org/widget/install/?token=SECRET)",
+      "[off](https://other.example/widget/install/?token=SECRET)",
+      "[rel](/widget/install/)",
+      "",
+    ].join("\n"));
+    fs.writeFileSync(path.join(dir, "threads.jsonl"), [
+      '{"id":"a#1","url":"https://github.com/a/a/issues/1","kind":"issue","body":"https://docs.example.org/widget/install/"}',
+      '{"id":"a#1","url":"https://github.com/a/a/issues/1","kind":"issue","body":"https://docs.example.org/widget/install/"}',
+      '{"id":"a#2","url":"https://github.com/a/a/issues/2","kind":"issue","body":"https://other.example/off/?token=SECRET"}',
+    ].join("\n"));
+    fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
+      site: "https://docs.example.org/widget/",
+      sources: [
+        { type: "markdown", id: "guide*[x]", root: "./guide" },
+        { type: "jsonl", id: "discussions", file: "./threads.jsonl" },
+      ],
+    }));
+    for (const side of ["base", "head"]) {
+      fs.mkdirSync(path.join(dir, side, "install"), { recursive: true });
+      fs.writeFileSync(path.join(dir, side, "install", "index.html"), "<h1>Install</h1>");
+    }
+    const report = runCheck({
+      configPath: path.join(dir, "config.json"),
+      baseDir: path.join(dir, "base"),
+      headDir: path.join(dir, "head"),
+      now: "2026-12-26T00:00:00.000Z",
+    });
+    expect(report.coverage.scope.extracted).toBe(report.coverage.scope.checked + report.coverage.scope.outOfScope + report.coverage.scope.duplicates);
+    for (const source of report.coverage.sources) {
+      expect(source.references).toBe(source.checked + source.outOfScope + source.duplicates);
+    }
+    expect(report.coverage.sources[0]?.checked).toBe(1);
+    expect(report.coverage.sources[0]?.outOfScope).toBe(2);
+    expect(report.coverage.sources[1]?.duplicates).toBe(1);
+    expect(report.coverage.scope.activeSources).toBe(2);
+    const markdown = renderMarkdown(report);
+    expect(markdown).toContain("This report only covers the sources provided in the config.");
+    expect(markdown).not.toContain("SECRET");
+    expect(markdown).not.toContain("token=");
+    expect(markdown).toContain("guide\\*\\[x\\]");
+  });
+
+  it("counts a JSONL file with many records as one active source", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-jsonl-many-"));
+    fs.writeFileSync(path.join(dir, "threads.jsonl"), [
+      '{"id":"a#1","url":"https://github.com/a/a/issues/1","kind":"issue","body":"https://docs.example.org/widget/install/"}',
+      '{"id":"a#2","url":"https://github.com/a/a/issues/2","kind":"issue","body":"https://docs.example.org/widget/install/"}',
+    ].join("\n"));
+    fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
+      site: "https://docs.example.org/widget/",
+      sources: [{ type: "jsonl", id: "discussions", file: "./threads.jsonl" }],
+    }));
+    for (const side of ["base", "head"]) {
+      fs.mkdirSync(path.join(dir, side, "install"), { recursive: true });
+      fs.writeFileSync(path.join(dir, side, "install", "index.html"), "<h1>Install</h1>");
+    }
+    const report = runCheck({
+      configPath: path.join(dir, "config.json"),
+      baseDir: path.join(dir, "base"),
+      headDir: path.join(dir, "head"),
+      now: "2026-12-26T00:00:00.000Z",
+    });
+    expect(report.summary.sources).toBe(2);
+    expect(report.coverage.scope.configuredSources).toBe(1);
+    expect(report.coverage.scope.activeSources).toBe(1);
+  });
+
+  it("keeps colliding markdown and JSONL source ids on separate config sources", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "blg-collide-"));
+    fs.mkdirSync(path.join(dir, "guide"));
+    fs.writeFileSync(path.join(dir, "guide", "a.md"), "[x](https://docs.example.org/widget/install/)\n");
+    fs.writeFileSync(path.join(dir, "threads.jsonl"), '{"id":"page","url":"https://github.com/a/a/issues/1","kind":"issue","body":"https://docs.example.org/widget/install/"}\n');
+    fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
+      site: "https://docs.example.org/widget/",
+      sources: [
+        { type: "markdown", id: "threads:page", root: "./guide" },
+        { type: "jsonl", id: "threads", file: "./threads.jsonl" },
+      ],
+    }));
+    for (const side of ["base", "head"]) {
+      fs.mkdirSync(path.join(dir, side, "install"), { recursive: true });
+      fs.writeFileSync(path.join(dir, side, "install", "index.html"), "<h1>Install</h1>");
+    }
+    const report = runCheck({
+      configPath: path.join(dir, "config.json"),
+      baseDir: path.join(dir, "base"),
+      headDir: path.join(dir, "head"),
+      now: "2026-12-26T00:00:00.000Z",
+    });
+    expect(report.summary.sources).toBe(1);
+    expect(report.coverage.scope.configuredSources).toBe(2);
+    expect(report.coverage.scope.activeSources).toBe(2);
+    expect(report.coverage.sources[0]?.checked).toBe(1);
+    expect(report.coverage.sources[1]?.checked).toBe(1);
   });
 });
 

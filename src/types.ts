@@ -22,6 +22,13 @@ export interface Resolution {
 
 export type Verdict = "new-failure" | "historical" | "fixed" | "compatible" | "unknown";
 
+export type FailOnName = "new" | "new-unknown" | "unknown" | "empty";
+
+export interface CheckPolicy {
+  failOn: FailOnName[];
+  maxUnknownRatio: number | null;
+}
+
 export interface Finding {
   target: string;
   verdict: Verdict;
@@ -37,16 +44,44 @@ export interface Finding {
   suggestion: string | null;
 }
 
+export interface CoverageSource {
+  id: string;
+  type: string;
+  location: string;
+  references: number;
+  skipped: number;
+  checked: number;
+  outOfScope: number;
+  duplicates: number;
+}
+
+export interface CoverageScope {
+  site: string;
+  configuredSources: number;
+  activeSources: number;
+  baseFiles: number;
+  headFiles: number;
+  extracted: number;
+  checked: number;
+  outOfScope: number;
+  duplicates: number;
+  unknownRatio: number | null;
+  validToUnknown: number;
+  brokenToUnknown: number;
+  baseUnknown: number;
+}
+
 export interface Coverage {
-  sources: Array<{
-    id: string;
-    type: string;
-    location: string;
-    references: number;
-    skipped: number;
-  }>;
+  sources: CoverageSource[];
+  scope: CoverageScope;
   snapshot: string;
   truncated: boolean;
+  failures: string[];
+}
+
+export interface ReportPolicy {
+  failOn: FailOnName[];
+  maxUnknownRatio: number | null;
   failures: string[];
 }
 
@@ -69,6 +104,7 @@ export interface Report {
   };
   findings: Finding[];
   warnings: string[];
+  policy: ReportPolicy;
 }
 
 export class GuardError extends Error {

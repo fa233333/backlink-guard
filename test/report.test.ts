@@ -9,7 +9,7 @@ it("keeps multi-line source fields on a single Markdown list item", () => {
   const report = runCheck({
     configPath: "examples/demo/config.json", baseDir: "examples/demo/base", headDir: "examples/demo/head",
   });
-  report.coverage.sources.push({ id: "name\r\nextra", type: "markdown", location: "file\nnext", references: 0, skipped: 0 });
+  report.coverage.sources.push({ id: "name\r\nextra", type: "markdown", location: "file\nnext", references: 0, skipped: 0, checked: 0, outOfScope: 0, duplicates: 0 });
   expect(renderMarkdown(report)).toContain("- name extra (markdown): 0 references, 0 skipped, file next\n");
 });
 

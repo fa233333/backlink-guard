@@ -1,7 +1,9 @@
 #!/usr/bin/env node
+import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { runCheck, exitCodeFor, parseFailOn } from "./check.js";
+import { applyPolicy, parseCheckPolicy, runCheck, exitCodeForPolicy } from "./check.js";
 import { renderSummary, writeReport } from "./report.js";
 import { collectGitHub } from "./collect.js";
 import { GuardError } from "./types.js";
@@ -15,8 +17,19 @@ function fail(error: unknown): never {
   process.exit(2);
 }
 
+function printVersion(): void {
+  const packagePath = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "package.json");
+  const parsed = JSON.parse(fs.readFileSync(packagePath, "utf8")) as { version?: unknown };
+  if (typeof parsed.version !== "string") throw new GuardError("package.json version is missing");
+  console.log(parsed.version);
+}
+
 async function main(): Promise<void> {
   const command = process.argv[2];
+  if (command === "--version") {
+    printVersion();
+    process.exit(0);
+  }
   const args = process.argv.slice(3);
   if (command === "check") {
     const { values } = parseArgs({
@@ -24,22 +37,30 @@ async function main(): Promise<void> {
       options: {
         config: stringOption, base: stringOption, head: stringOption,
         out: stringOption, "fail-on": stringOption,
+        "max-unknown-ratio": { ...stringOption, multiple: true },
       },
     });
     const { config, base, head, out = "report", "fail-on": failOn } = values;
     if (!out) throw new GuardError("check --out requires a directory");
-    if (failOn === "") throw new GuardError('check --fail-on requires "new"');
-    const failOnNew = parseFailOn(failOn);
+    if (failOn === "") throw new GuardError("check --fail-on requires a value");
+    const ratios = values["max-unknown-ratio"] ?? [];
+    if (ratios.length > 1) throw new GuardError("check --max-unknown-ratio can only be passed once");
+    if (ratios[0] === "") throw new GuardError("check --max-unknown-ratio requires a value");
+    const policy = parseCheckPolicy(failOn, ratios[0]);
     if (!config || !base || !head) throw new GuardError("check requires --config, --base, and --head");
-    const report = runCheck({
+    const report = applyPolicy(runCheck({
       configPath: path.resolve(config),
       baseDir: path.resolve(base),
       headDir: path.resolve(head),
-    });
+    }), policy);
     const written = writeReport(report, path.resolve(out));
     console.log(renderSummary(report));
     console.log(`Wrote ${written.jsonPath}`);
-    process.exit(exitCodeFor(report, failOnNew));
+    const exitCode = exitCodeForPolicy(report, policy);
+    if (exitCode === 1) {
+      for (const reason of report.policy.failures) console.error(reason);
+    }
+    process.exit(exitCode);
   }
   if (command === "collect") {
     const { values } = parseArgs({

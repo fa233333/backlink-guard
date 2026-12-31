@@ -26,12 +26,12 @@ function runAction(dir: string, config: string, head: string, failOn: string) {
       GITHUB_STEP_SUMMARY: summary,
     },
   });
-  expect(result.stderr).toBe("");
   const reportDir = path.join(dir, "backlink-guard-report");
   const jsonPath = path.join(reportDir, "report.json");
   const report = JSON.parse(fs.readFileSync(jsonPath, "utf8"));
+  expect(result.stderr).toBe(report.policy.failures.map((reason: string) => reason + "\n").join(""));
   expect(fs.readFileSync(output, "utf8")).toBe(
-    `new-failures=${report.summary.newFailures}\nreport-path=${jsonPath}\n`,
+    `new-failures=${report.summary.newFailures}\nunknown=${report.summary.unknown}\nreport-path=${jsonPath}\n`,
   );
   return {
     status: result.status,
@@ -69,6 +69,8 @@ describe("GitHub Action reports", () => {
     expect(result.markdown).toContain("last:1:1");
     expect(Buffer.byteLength(result.summary)).toBeLessThanOrEqual(1024 * 1024);
     expect(result.summary).toContain("New failures: 1");
+    expect(result.summary).toContain("## Scope");
+    expect(result.summary).toContain("Failure: fail\\-on new");
     expect(result.summary).toContain("/install/");
     expect(result.summary).toContain("backlink-guard-report/report.md");
   });

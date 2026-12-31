@@ -11,13 +11,20 @@ inputs:
     description: Path to the BacklinkGuard config file
     required: true
   fail-on:
-    description: Set to new to fail when a previously valid reference breaks. Any other non-empty value is rejected.
+    description: Comma-separated fail policies. Empty reports only. Values are new, new-unknown, unknown, and empty.
+    required: false
+    default: ""
+  max-unknown-ratio:
+    description: Fail when the unknown reference ratio is greater than this decimal from 0 to 1. Empty disables the threshold.
     required: false
     default: ""
 outputs:
   new-failures:
     description: Number of references that changed from valid to broken
     value: ${{ steps.check.outputs.new-failures }}
+  unknown:
+    description: Number of checked references whose verdict is unknown
+    value: ${{ steps.check.outputs.unknown }}
   report-path:
     description: Path to report.json
     value: ${{ steps.check.outputs.report-path }}
@@ -37,4 +44,5 @@ runs:
         INPUT_HEAD: ${{ inputs.head }}
         INPUT_CONFIG: ${{ inputs.config }}
         INPUT_FAIL-ON: ${{ inputs.fail-on }}
+        INPUT_MAX-UNKNOWN-RATIO: ${{ inputs.max-unknown-ratio }}
       run: node "${{ github.action_path }}/dist/action.js"
