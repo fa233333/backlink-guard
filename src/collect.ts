@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { GuardError } from "./types.js";
@@ -13,6 +14,7 @@ export interface CollectOptions {
 }
 
 interface CollectState {
+  repo: string;
   page: number;
   written: number;
 }
@@ -73,66 +75,100 @@ async function readPage(response: Response, kind: "issue" | "comment") {
   });
 }
 
-function readExistingIds(outFile: string) {
+function readExistingIds(outFile: string, repo: string) {
   const ids = new Set<string>();
   const contents = fs.readFileSync(outFile, "utf8");
+  const prefix = repo.toLowerCase() + "#";
   for (const line of contents.split(/\r?\n/)) {
     if (!line.trim()) continue;
+    let row: Record<string, unknown>;
     try {
-      const row = JSON.parse(line) as { id?: unknown };
-      if (typeof row.id === "string" && row.id) ids.add(row.id);
+      row = JSON.parse(line);
     } catch {
       throw new GuardError(`Cannot resume from invalid JSONL in ${outFile}`);
     }
+    if (!row || typeof row.id !== "string" || !row.id || typeof row.url !== "string"
+      || typeof row.kind !== "string" || typeof row.body !== "string") {
+      throw new GuardError(`Cannot resume from invalid JSONL in ${outFile}`);
+    }
+    const id = row.id.toLowerCase();
+    if (!id.startsWith(prefix)) throw new GuardError("Collection output belongs to a different repository");
+    ids.add(id);
   }
   return { ids, separator: contents && !contents.endsWith("\n") ? "\n" : "" };
 }
 
-export async function collectGitHub(options: CollectOptions): Promise<{ written: number; complete: boolean }> {
-  if (!/^[^/\s]+\/[^/\s]+$/.test(options.repo)) throw new GuardError("Repository must look like owner/name");
-  if (!Number.isInteger(options.limit) || options.limit < 1) throw new GuardError("Collection limit must be a positive integer");
-  if (options.stateFile && path.resolve(options.stateFile) === path.resolve(options.outFile)) {
-    throw new GuardError("Collection output and state must be different files");
-  }
-
-  const resuming = Boolean(options.stateFile && fs.existsSync(options.stateFile));
-  let state: CollectState = { page: 1, written: 0 };
-  if (resuming) {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(fs.readFileSync(options.stateFile as string, "utf8"));
-    } catch {
-      throw new GuardError("Collection state file is invalid");
-    }
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      throw new GuardError("Collection state file is invalid");
-    }
-    state = parsed as CollectState;
-    if (!fs.existsSync(options.outFile)) {
-      throw new GuardError(`Cannot resume collection because ${options.outFile} is missing`);
-    }
-  }
-  if (!Number.isInteger(state.page) || state.page < 1 || !Number.isInteger(state.written) || state.written < 0) {
+function readState(file: string, repo: string): CollectState {
+  let state: Partial<CollectState>;
+  try {
+    state = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
     throw new GuardError("Collection state file is invalid");
   }
+  if (!state || typeof state.page !== "number" || !Number.isSafeInteger(state.page) || state.page < 1
+    || typeof state.written !== "number" || !Number.isSafeInteger(state.written) || state.written < 0
+    || (state.repo !== undefined && typeof state.repo !== "string")) {
+    throw new GuardError("Collection state file is invalid");
+  }
+  // Older checkpoints have only page and written. Check their JSONL IDs as well.
+  if (state.repo !== undefined && state.repo.toLowerCase() !== repo.toLowerCase()) {
+    throw new GuardError("Collection state belongs to a different repository");
+  }
+  return { repo, page: state.page, written: state.written };
+}
 
-  fs.mkdirSync(path.dirname(options.outFile), { recursive: true });
-  if (options.stateFile) fs.mkdirSync(path.dirname(options.stateFile), { recursive: true });
-  const snapshot = resuming ? readExistingIds(options.outFile) : { ids: new Set<string>(), separator: "" };
+function outputPath(file: string): string {
+  const dir = path.dirname(file);
+  fs.mkdirSync(dir, { recursive: true });
+  if (fs.lstatSync(file, { throwIfNoEntry: false })) return fs.realpathSync(file);
+  return path.join(fs.realpathSync(dir), path.basename(file));
+}
+
+function writeState(file: string, state: CollectState) {
+  // Rename on the same filesystem so a failed write leaves the old checkpoint usable.
+  const temporary = path.join(path.dirname(file), `.backlink-guard-${randomUUID()}.tmp`);
+  const fd = fs.openSync(temporary, "wx", 0o600);
+  try {
+    try {
+      fs.writeFileSync(fd, JSON.stringify(state));
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.renameSync(temporary, file);
+  } catch (error) {
+    fs.rmSync(temporary, { force: true });
+    throw error;
+  }
+}
+
+export async function collectGitHub(options: CollectOptions): Promise<{ written: number; complete: boolean }> {
+  if (!/^[^/\s]+\/[^/\s]+$/.test(options.repo)) throw new GuardError("Repository must look like owner/name");
+  if (!Number.isSafeInteger(options.limit) || options.limit < 1) throw new GuardError("Collection limit must be a positive integer");
+
+  const outFile = outputPath(options.outFile);
+  const stateFile = options.stateFile ? outputPath(options.stateFile) : undefined;
+  if (stateFile === outFile) throw new GuardError("Collection output and state must be different files");
+  const checkpoint = stateFile && fs.existsSync(stateFile) ? readState(stateFile, options.repo) : undefined;
+  if (checkpoint && !fs.existsSync(outFile)) {
+    throw new GuardError(`Cannot resume collection because ${outFile} is missing`);
+  }
+  const state = checkpoint ?? { repo: options.repo, page: 1, written: 0 };
+  const snapshot = checkpoint ? readExistingIds(outFile, options.repo) : { ids: new Set<string>(), separator: "" };
   if (snapshot.ids.size < state.written) {
     throw new GuardError("Cannot resume collection: output has fewer records than the saved state");
   }
   state.written = snapshot.ids.size;
 
   const saveState = () => {
-    if (options.stateFile) fs.writeFileSync(options.stateFile, JSON.stringify(state));
+    if (stateFile) writeState(stateFile, state);
   };
 
   const appendRecord = (record: { id: string; url: string; kind: string; body: string }) => {
-    if (snapshot.ids.has(record.id)) return;
-    fs.appendFileSync(options.outFile, `${snapshot.separator}${JSON.stringify(record)}\n`);
+    const id = record.id.toLowerCase();
+    if (snapshot.ids.has(id)) return;
+    fs.appendFileSync(outFile, `${snapshot.separator}${JSON.stringify(record)}\n`);
     snapshot.separator = "";
-    snapshot.ids.add(record.id);
+    snapshot.ids.add(id);
     state.written = snapshot.ids.size;
     saveState();
   };
@@ -143,7 +179,7 @@ export async function collectGitHub(options: CollectOptions): Promise<{ written:
     const response = await request(url, options);
     const items = await readPage(response, "issue");
     // Keep the previous snapshot intact until the first page is usable.
-    if (!resuming && state.page === 1) fs.writeFileSync(options.outFile, "");
+    if (!checkpoint && state.page === 1) fs.writeFileSync(outFile, "");
     if (!items.length && !hasNextPage(response)) {
       complete = true;
       saveState();

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { collectGitHub } from "../src/collect.js";
 
 function fixture() {
@@ -116,5 +116,60 @@ describe("GitHub page handling", () => {
     const result = await collectGitHub({ ...options, fetchImpl, limit: 2 });
     expect(calls).toHaveLength(1);
     expect(result).toEqual({ written: 2, complete: true });
+  });
+});
+
+describe("resume identity and consistency", () => {
+  it("binds new checkpoints to a repository before any records exist", async () => {
+    const options = fixture();
+    await collectGitHub({ ...options, fetchImpl: async () => Response.json([]) });
+    const previous = fs.readFileSync(options.stateFile, "utf8");
+    expect(JSON.parse(previous).repo).toBe("acme/widget");
+    await expect(collectGitHub({ ...options, repo: "acme/another" })).rejects.toThrow(/different repository/);
+    expect(fs.readFileSync(options.stateFile, "utf8")).toBe(previous);
+    expect(fs.readFileSync(options.outFile, "utf8")).toBe("");
+  });
+
+  it("checks the repository of a legacy snapshot before resuming", async () => {
+    const options = fixture();
+    const row = { id: "other/project#1", url: "https://github.com/other/project/issues/1", kind: "issue", body: "" };
+    fs.writeFileSync(options.outFile, JSON.stringify(row));
+    fs.writeFileSync(options.stateFile, JSON.stringify({ page: 2, written: 1 }));
+    await expect(collectGitHub(options)).rejects.toThrow(/different repository/);
+    expect(ids(options.outFile)).toEqual(["other/project#1"]);
+  });
+
+  it("recovers an appended record ahead of the checkpoint without duplicating it", async () => {
+    const options = fixture();
+    await collectGitHub({ ...options, limit: 1, repo: "Acme/Widget" });
+    fs.writeFileSync(options.stateFile, JSON.stringify({ page: 1, written: 0, repo: "Acme/Widget" }));
+    const result = await collectGitHub(options);
+    expect(result).toEqual({ written: 1, complete: true });
+    expect(ids(options.outFile)).toEqual(["Acme/Widget#2"]);
+  });
+
+  it("rejects output and state that alias through their parent directory", async () => {
+    const options = fixture();
+    const dir = path.dirname(options.outFile);
+    const alias = path.join(dir, "alias");
+    fs.symlinkSync(dir, alias, "dir");
+    options.stateFile = path.join(alias, path.basename(options.outFile));
+    await expect(collectGitHub(options)).rejects.toThrow(/different files/);
+    expect(fs.existsSync(options.outFile)).toBe(false);
+  });
+
+  it("does not leave a partially rewritten checkpoint when a save is interrupted", async () => {
+    const options = fixture();
+    await collectGitHub({ ...options, limit: 1 });
+    const saved = fs.readFileSync(options.stateFile, "utf8");
+    const rename = vi.spyOn(fs, "renameSync").mockImplementationOnce(() => { throw new Error("write interrupted"); });
+    try {
+      await expect(collectGitHub(options)).rejects.toThrow("write interrupted");
+    } finally {
+      rename.mockRestore();
+    }
+    expect(fs.readFileSync(options.stateFile, "utf8")).toBe(saved);
+    expect(fs.readdirSync(path.dirname(options.outFile)).sort()).toEqual(["state.json", "threads.jsonl"]);
+    expect(await collectGitHub(options)).toEqual({ written: 1, complete: true });
   });
 });

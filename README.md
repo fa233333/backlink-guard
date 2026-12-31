@@ -67,7 +67,9 @@ node dist/cli.js collect --repo owner/name --out threads.jsonl --limit 100 --sta
 
 The collector reads public issues, pull requests, and ordinary comments. It paginates, stops at `--limit`, retries rate limits, and resumes from `--state`. A token is read only from `GITHUB_TOKEN`. An incomplete collection exits 2.
 
-Keep the JSONL output and state file together, using different paths. To resume after hitting the limit, rerun the command with the same files and a larger `--limit`. The limit counts records already written. Without an existing state file, a fresh run replaces the output.
+Keep the JSONL output and state file together, using different paths. To resume after hitting the limit, rerun the command with the same repository, the same files, and a larger `--limit`. The limit counts records already written. Without an existing state file, a fresh run replaces the output after validating the first page.
+
+Each checkpoint records the repository, issue page, and number of records written. Older checkpoints still work when the JSONL records match the repository. If collection stops during a page, a retry reads that page again and skips IDs already saved. Keep a separate copy of any snapshot you want to retain.
 
 ## What it checks
 
