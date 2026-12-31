@@ -13,6 +13,7 @@ export interface PageRecord {
   anchors: Set<string>;
   title: string;
   redirectTo: string | null;
+  baseHref?: string;
 }
 
 export interface SiteIndex {
@@ -25,17 +26,25 @@ function attr(node: Element, name: string): string | undefined {
 }
 
 function refreshTarget(content: string): string | null {
-  const match = content.match(/url\s*=\s*([^;]+)/i);
-  if (!match?.[1]) return null;
-  return match[1].trim().replace(/^['"]|['"]$/g, "");
+  // Only the separator after the delay is structural. Later semicolons and
+  // "url=" in a query string belong to the destination.
+  const delay = /^\s*\d+(?:\.\d*)?\s*[;,]\s*/.exec(content);
+  if (!delay && !/^\s*url\s*=/i.test(content)) return null;
+  let target = content.slice(delay?.[0].length ?? 0).trimStart().replace(/^url\s*=\s*/i, "").trim();
+  const quote = target[0];
+  if (quote === "'" || quote === '"') {
+    const end = target.indexOf(quote, 1);
+    target = target.slice(1, end === -1 ? undefined : end).trim();
+  }
+  return target || null;
 }
 
-function collect(
-  node: Node,
-  anchors: Set<string>,
-  title: { value: string },
-  redirect: { refresh: string | null; canonical: string | null },
-): void {
+function collect(node: Node, file: string): PageRecord {
+  const anchors = new Set<string>();
+  let title = "";
+  let refresh: string | null = null;
+  let canonical: string | undefined;
+  let baseHref: string | undefined;
   for (const element of htmlElements(node)) {
     const id = attr(element, "id");
     if (id) anchors.add(id);
@@ -43,27 +52,23 @@ function collect(
       const name = attr(element, "name");
       if (name) anchors.add(name);
     }
+    if (element.tagName === "base") baseHref ??= attr(element, "href");
     if (element.tagName === "meta" && attr(element, "http-equiv")?.toLowerCase() === "refresh") {
       const content = attr(element, "content");
-      if (content) redirect.refresh = refreshTarget(content);
+      if (content) refresh ??= refreshTarget(content);
     }
     if (element.tagName === "link" && attr(element, "rel")?.toLowerCase() === "canonical") {
-      redirect.canonical = attr(element, "href") ?? null;
+      canonical ??= attr(element, "href");
     }
-    if (element.tagName === "title" && !title.value) {
-      title.value = element.childNodes
+    if (element.tagName === "title" && !title) {
+      title = element.childNodes
         .map((child) => ("value" in child ? child.value : ""))
         .join("")
         .trim();
     }
   }
-}
-
-function pageRedirect(title: string, redirect: { refresh: string | null; canonical: string | null }): string | null {
-  if (!redirect.refresh) return null;
-  const redirectPage = /^redirecting\b/i.test(title);
-  const canonicalMatch = redirect.canonical !== null && redirect.canonical === redirect.refresh;
-  return redirectPage || canonicalMatch ? redirect.refresh : null;
+  const redirectTo = /^redirecting\b/i.test(title) || canonical === refresh ? refresh : null;
+  return { file, anchors, title, redirectTo, ...(baseHref !== undefined ? { baseHref } : {}) };
 }
 
 function addPage(index: SiteIndex, route: string, record: PageRecord): void {
@@ -113,13 +118,8 @@ export function buildIndex(root: string): SiteIndex {
         if (!isFile || !entry.name.toLowerCase().endsWith(".html")) continue;
         const htmlPath = entry.isSymbolicLink() ? real : assertInside(index.root, full, "Build file");
         const html = fs.readFileSync(htmlPath, "utf8");
-        const document = parse(html);
-        const anchors = new Set<string>();
-        const title = { value: "" };
-        const redirect = { refresh: null as string | null, canonical: null as string | null };
-        collect(document, anchors, title, redirect);
         const relative = path.relative(index.root, full).split(path.sep).join("/");
-        const record = { file: relative, anchors, title: title.value, redirectTo: pageRedirect(title.value, redirect) };
+        const record = collect(parse(html), relative);
         const lower = relative.toLowerCase();
         if (lower === "index.html") addPage(index, "/", record);
         if (lower.endsWith("/index.html")) {

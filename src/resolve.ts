@@ -133,22 +133,18 @@ export function resolveReference(
   const seen = new Set<string>([sitePath]);
   let redirected = false;
   for (let hop = 0; hop < 8; hop += 1) {
-    let rule = redirectRule(redirects.rules, sitePath, siteUrl);
-    let fromPage = false;
-    if (!rule) {
-      const current = lookupPage(index, sitePath);
-      if (current.page?.redirectTo) {
-        rule = current.page.redirectTo;
-        fromPage = true;
-      }
-    }
+    const configured = redirectRule(redirects.rules, sitePath, siteUrl);
+    const stub = configured ? null : lookupPage(index, sitePath).page;
+    const rule = configured || stub?.redirectTo;
     if (!rule) break;
     redirected = true;
     let nextUrl: URL;
     try {
-      if (/^https?:\/\//i.test(rule)) nextUrl = new URL(rule);
-      else if (rule.startsWith("/")) nextUrl = new URL(rule, siteUrl.origin);
-      else nextUrl = new URL(rule, pageUrl(siteUrl, fromPage ? sitePath : "/"));
+      let base = pageUrl(siteUrl, stub ? sitePath : "/");
+      if (stub?.baseHref && URL.canParse(stub.baseHref, base)) {
+        base = new URL(stub.baseHref, base);
+      }
+      nextUrl = new URL(rule, base);
     } catch {
       return { state: "unknown", reason: "Redirect target is not a valid URL", hops, finalUrl: null, redirected };
     }
