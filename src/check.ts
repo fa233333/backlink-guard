@@ -2,9 +2,9 @@ import path from "node:path";
 import { loadConfig } from "./config.js";
 import { readMarkdownTree } from "./markdown.js";
 import { readJsonl } from "./jsonl.js";
-import { buildIndex, lookupPage } from "./html-index.js";
-import { loadRedirects, resolveReference } from "./resolve.js";
-import { isInsideSite } from "./paths.js";
+import { buildIndex, type PageRecord, type SiteIndex } from "./html-index.js";
+import { loadRedirects, resolveReference, type RedirectMap } from "./resolve.js";
+import { isInsideSite, pageUrl } from "./paths.js";
 import { stripQuery } from "./report.js";
 import type { Finding, Reference, Report, Resolution, Verdict } from "./types.js";
 import { GuardError } from "./types.js";
@@ -44,57 +44,74 @@ function preferredRoute(routes: string[]): string | null {
   return ranked[0] ?? null;
 }
 
-function suggestedUrl(route: string, site: URL, fragment: string): string {
-  const base = route === "/" ? site.toString() : new URL(route.replace(/^\//, ""), site).toString();
-  if (!fragment) return base;
-  const url = new URL(base);
-  url.hash = fragment;
-  return url.toString();
+function indexSuggestions(index: SiteIndex) {
+  const routes = new Map<PageRecord, string[]>();
+  const byLeaf = new Map<string, Set<PageRecord>>();
+  const byTitle = new Map<string, Set<PageRecord>>();
+  const add = (map: Map<string, Set<PageRecord>>, key: string, page: PageRecord) => {
+    const matches = map.get(key) ?? new Set<PageRecord>();
+    matches.add(page);
+    map.set(key, matches);
+  };
+
+  for (const [route, records] of index.pages) {
+    const [page] = records;
+    if (!page || records.length !== 1) continue;
+    let aliases = routes.get(page);
+    if (!aliases) {
+      aliases = [];
+      routes.set(page, aliases);
+      if (page.title) add(byTitle, page.title.toLowerCase(), page);
+    }
+    aliases.push(route);
+    add(byLeaf, lastSegment(route), page);
+  }
+  return { routes, byLeaf, byTitle };
 }
 
-function suggestionFor(target: string, headIndex: ReturnType<typeof buildIndex>, site: URL): string | null {
-  let url: URL;
-  try {
-    url = new URL(target);
-  } catch {
-    return null;
+function indexUniqueAnchors(pages: Iterable<PageRecord>) {
+  const byAnchor = new Map<string, PageRecord | null>();
+  for (const page of pages) {
+    for (const anchor of page.anchors) {
+      byAnchor.set(anchor, byAnchor.has(anchor) ? null : page);
+    }
   }
-  const leaf = lastSegment(url.pathname);
-  if (!leaf) return null;
-  let fragment = "";
-  try {
-    fragment = url.hash ? decodeURIComponent(url.hash.slice(1)) : "";
-  } catch {
-    return null;
-  }
+  return byAnchor;
+}
 
-  const pages = new Map<string, { anchors: Set<string>; title: string; routes: string[] }>();
-  for (const [route, records] of headIndex.pages) {
-    if (records.length !== 1) continue;
-    const page = records[0];
-    if (!page) continue;
-    const entry = pages.get(page.file) ?? { anchors: page.anchors, title: page.title, routes: [] };
-    entry.routes.push(route);
-    pages.set(page.file, entry);
-  }
-
-  const matchesLeaf = (page: { title: string; routes: string[] }) =>
-    page.routes.some((route) => lastSegment(route) === leaf)
-    || (page.title !== "" && page.title.toLowerCase() === leaf.toLowerCase());
-
-  let candidates = [...pages.values()].filter((page) => matchesLeaf(page) && (!fragment || page.anchors.has(fragment)));
-  if (candidates.length === 0 && fragment) {
-    candidates = [...pages.values()].filter((page) => page.anchors.has(fragment));
-  }
-  if (candidates.length !== 1) return null;
-  const candidate = candidates[0];
-  if (!candidate) return null;
-  const route = preferredRoute(candidate.routes);
-  if (!route) return null;
-  const found = lookupPage(headIndex, route);
-  if (!found.page) return null;
-  if (fragment && !found.page.anchors.has(fragment)) return null;
-  return `Possible replacement ${suggestedUrl(route, site, fragment)}, based on path or title similarity. This guess was not applied.`;
+function createSuggestionFinder(index: SiteIndex, site: URL, redirects: RedirectMap) {
+  let candidates: ReturnType<typeof indexSuggestions> | undefined;
+  let uniqueAnchors: ReturnType<typeof indexUniqueAnchors> | undefined;
+  return (target: string): string | null => {
+    // Only new failures reach this point, so the baseline has already decoded the URL.
+    const url = new URL(target);
+    const leaf = lastSegment(decodeURIComponent(url.pathname));
+    if (!leaf) return null;
+    const fragment = decodeURIComponent(url.hash.slice(1));
+    candidates ??= indexSuggestions(index);
+    const matches = new Set(candidates.byLeaf.get(leaf));
+    for (const page of candidates.byTitle.get(leaf.toLowerCase()) ?? []) matches.add(page);
+    if (fragment) {
+      for (const page of matches) {
+        if (!page.anchors.has(fragment)) matches.delete(page);
+      }
+    }
+    if (matches.size > 1) return null;
+    let [candidate] = matches;
+    let reason = "path or title similarity";
+    if (!candidate && fragment) {
+      uniqueAnchors ??= indexUniqueAnchors(candidates.routes.keys());
+      candidate = uniqueAnchors.get(fragment) ?? undefined;
+      reason = "a unique matching anchor";
+    }
+    if (!candidate) return null;
+    const route = preferredRoute(candidates.routes.get(candidate) ?? []);
+    if (!route) return null;
+    const replacement = pageUrl(site, route);
+    replacement.hash = url.hash;
+    if (resolveReference(replacement.href, site, index, redirects).state !== "valid") return null;
+    return `Possible replacement ${replacement.href}, based on ${reason}. This guess was not applied.`;
+  };
 }
 
 export function runCheck(options: {
@@ -152,13 +169,14 @@ export function runCheck(options: {
     grouped.set(key, list);
   }
 
+  const suggestionFor = createSuggestionFinder(headIndex, config.siteUrl, headRedirects);
   const findings: Finding[] = [...grouped.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([target, refs]) => {
       const base = resolveReference(target, config.siteUrl, baseIndex, baseRedirects);
       const head = resolveReference(target, config.siteUrl, headIndex, headRedirects);
       const verdict = verdictFor(base, head);
-      const suggestion = verdict === "new-failure" ? suggestionFor(target, headIndex, config.siteUrl) : null;
+      const suggestion = verdict === "new-failure" ? suggestionFor(target) : null;
       return {
         target: stripQuery(target),
         verdict,

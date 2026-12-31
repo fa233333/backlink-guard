@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Resolution } from "./types.js";
 import { GuardError } from "./types.js";
-import { isInsideSite, normalizeSitePath, reportUrl, safeDecode } from "./paths.js";
+import { isInsideSite, normalizeSitePath, pageUrl, reportUrl, safeDecode } from "./paths.js";
 
 import { lookupPage, type SiteIndex } from "./html-index.js";
 
@@ -85,13 +85,6 @@ function redirectRule(rules: Map<string, string>, sitePath: string, siteUrl: URL
     ?? rules.get(base + slashed)
     ?? rules.get(base + slashless);
   return match("") ?? (prefix ? match(prefix) : undefined);
-}
-
-function pageUrl(siteUrl: URL, sitePath: string): URL {
-  // The index stores decoded paths. Keep literal #, ? and % inside their path segments.
-  const base = new URL(siteUrl.origin);
-  base.pathname = siteUrl.pathname.replace(/\/$/, "") + sitePath.split("/").map(encodeURIComponent).join("/");
-  return base;
 }
 
 function unverifiedRedirect(reason: string, hops: string[], url: URL): Resolution {

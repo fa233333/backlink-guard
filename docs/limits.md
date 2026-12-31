@@ -7,5 +7,5 @@
 - A redirect target may include the site path prefix, such as `/project/docs/guide.html` for a site published under `/project/`. A leading-slash target that omits the prefix is site-relative. A relative `..` target that climbs out of the prefix is `unknown`.
 - Redirects preserve the original fragment unless the target supplies one. A trailing `#` clears it.
 - Cross-site redirects, loops, malformed percent encoding in redirect paths or fragments, unreadable files, and conflicting routes are `unknown`.
-- Suggestions are guesses and are never applied. A suggestion is offered only when one candidate page exists and any required anchor is present.
+- Suggestions are guesses and are never applied. A suggestion must match a single candidate and resolve successfully in the new build. If no path or title matches, a unique anchor can identify a candidate.
 - The collector needs network access. Tests use simulated responses.

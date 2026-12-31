@@ -57,3 +57,10 @@ export function isInsideSite(siteUrl: URL, candidate: URL): boolean {
   if (candidate.origin !== siteUrl.origin) return false;
   return normalizeSitePath(siteUrl.pathname, candidate.pathname) !== null;
 }
+
+export function pageUrl(siteUrl: URL, sitePath: string): URL {
+  // The index stores decoded paths. Keep literal #, ? and % inside their path segments.
+  const base = new URL(siteUrl.origin);
+  base.pathname = siteUrl.pathname.replace(/\/$/, "") + sitePath.split("/").map(encodeURIComponent).join("/");
+  return base;
+}
