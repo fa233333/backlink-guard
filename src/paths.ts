@@ -41,6 +41,16 @@ export function safeDecode(value: string): string {
   }
 }
 
+export function fragmentFor(url: URL): { anchor: string; textDirective: boolean } {
+  const raw = url.hash.slice(1);
+  const delimiter = raw.indexOf(":~:");
+  // Split before decoding so an encoded delimiter can still belong to an element id.
+  return {
+    anchor: safeDecode(delimiter === -1 ? raw : raw.slice(0, delimiter)),
+    textDirective: delimiter !== -1 && /(?:^|&)text=/.test(raw.slice(delimiter + 3)),
+  };
+}
+
 export function normalizeSitePath(sitePathname: string, urlPathname: string): string | null {
   const site = safeDecode(sitePathname);
   const target = safeDecode(urlPathname);

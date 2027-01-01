@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Resolution } from "./types.js";
 import { GuardError } from "./types.js";
-import { isInsideSite, normalizeSitePath, pageUrl, reportUrl, safeDecode } from "./paths.js";
+import { fragmentFor, isInsideSite, normalizeSitePath, pageUrl, reportUrl, safeDecode } from "./paths.js";
 
 import { lookupPage, type SiteIndex } from "./html-index.js";
 
@@ -124,9 +124,12 @@ export function resolveReference(
   }
   let sitePath: string | null;
   let fragment: string;
+  let textDirective: boolean;
   try {
     sitePath = normalizeSitePath(siteUrl.pathname, url.pathname);
-    fragment = url.hash ? safeDecode(url.hash.slice(1)) : "";
+    const parsed = fragmentFor(url);
+    fragment = parsed.anchor;
+    textDirective = parsed.textDirective;
   } catch (error) {
     return { state: "unknown", reason: (error as Error).message, hops: [reportUrl(url)], finalUrl: null, redirected: false };
   }
@@ -167,10 +170,14 @@ export function resolveReference(
     try {
       nextPath = siteRelativeRedirect(siteUrl, nextUrl.pathname, localPath && !hasParentSegment(rule));
       // URL.hash is empty for both an omitted fragment and an explicit trailing "#".
-      if (nextPath && nextUrl.href.includes("#")) fragment = safeDecode(nextUrl.hash.slice(1));
+      if (nextPath && nextUrl.href.includes("#")) {
+        const parsed = fragmentFor(nextUrl);
+        fragment = parsed.anchor;
+        textDirective = parsed.textDirective;
+      }
     } catch (error) {
       if (!(error instanceof GuardError)) throw error;
-      return unverifiedRedirect(error.message, hops, nextUrl);
+      return { state: "unknown", reason: "Redirect target contains illegal URL encoding", hops, finalUrl: null, redirected };
     }
     if (!nextPath) {
       return unverifiedRedirect("Redirect leaves the site root", hops, nextUrl);
@@ -195,7 +202,11 @@ export function resolveReference(
   if (!found.page) {
     return { state: "missing-page", reason: "No HTML page matches this path", hops, finalUrl: null, redirected };
   }
-  if (fragment && !found.page.anchors.has(fragment)) {
+  const anchorExists = !fragment || fragment.toLowerCase() === "top" || found.page.anchors.has(fragment);
+  if (textDirective && (!fragment || !anchorExists)) {
+    return { state: "unknown", reason: "Text fragment matching is not verified offline", hops, finalUrl: sitePath, redirected };
+  }
+  if (!anchorExists) {
     return {
       state: "missing-anchor",
       reason: `Anchor #${fragment} is missing`,

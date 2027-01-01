@@ -4,7 +4,7 @@ import { readMarkdownTree } from "./markdown.js";
 import { readJsonl } from "./jsonl.js";
 import { buildIndex, type PageRecord, type SiteIndex } from "./html-index.js";
 import { loadRedirects, resolveReference, type RedirectMap } from "./resolve.js";
-import { isInsideSite, pageUrl } from "./paths.js";
+import { fragmentFor, isInsideSite, pageUrl } from "./paths.js";
 import { assertSeparateInput, existingReports } from "./report-files.js";
 import { stripQuery } from "./report.js";
 import type {
@@ -107,11 +107,12 @@ function createSuggestionFinder(index: SiteIndex, site: URL, redirects: Redirect
     const url = new URL(target);
     const leaf = lastSegment(decodeURIComponent(url.pathname));
     if (!leaf) return null;
-    const fragment = decodeURIComponent(url.hash.slice(1));
+    const fragment = fragmentFor(url).anchor;
+    const needsAnchor = fragment !== "" && fragment.toLowerCase() !== "top";
     candidates ??= indexSuggestions(index);
     const matches = new Set(candidates.byLeaf.get(leaf));
     for (const page of candidates.byTitle.get(leaf.toLowerCase()) ?? []) matches.add(page);
-    if (fragment) {
+    if (needsAnchor) {
       for (const page of matches) {
         if (!page.anchors.has(fragment)) matches.delete(page);
       }
@@ -119,7 +120,7 @@ function createSuggestionFinder(index: SiteIndex, site: URL, redirects: Redirect
     if (matches.size > 1) return null;
     let [candidate] = matches;
     let reason = "path or title similarity";
-    if (!candidate && fragment) {
+    if (!candidate && needsAnchor) {
       uniqueAnchors ??= indexUniqueAnchors(candidates.routes.keys());
       candidate = uniqueAnchors.get(fragment) ?? undefined;
       reason = "a unique matching anchor";
