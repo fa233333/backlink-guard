@@ -86,3 +86,46 @@ it("does not truncate an output shared through a hard link", async () => {
   expect(fetchImpl).not.toHaveBeenCalled();
   expect(fs.readFileSync(original, "utf8")).toBe("preserve me");
 });
+
+it.each(["comment", "next issue page"])("preserves a snapshot without --state on a failed %s", async (stage) => {
+  const { outFile, repo, limit } = fixture();
+  fs.writeFileSync(outFile, "previous snapshot");
+  let requests = 0;
+  const fetchImpl: typeof fetch = async () => {
+    if (++requests === 1) {
+      const headers = { link: '<https://api.github.com/page/2>; rel="next"' };
+      return Response.json([{ number: 1, comments: stage === "comment" ? 1 : 0 }], { headers });
+    }
+    return new Response(null, { status: 502 });
+  };
+  await expect(collectGitHub({ outFile, repo, limit, fetchImpl })).rejects.toThrow("502");
+  expect(requests).toBe(2);
+  expect(fs.readFileSync(outFile, "utf8")).toBe("previous snapshot");
+  expect(fs.readdirSync(path.dirname(outFile))).toEqual(["threads.jsonl"]);
+});
+
+it("publishes only the requested records at a deliberate limit without --state", async () => {
+  const { outFile, repo } = fixture();
+  fs.writeFileSync(outFile, "previous snapshot");
+  const fetchImpl: typeof fetch = async (url) => {
+    expect(fs.readFileSync(outFile, "utf8")).toBe("previous snapshot");
+    if (String(url).includes("/comments")) return Response.json([{ id: 23 }, { id: 24 }]);
+    return Response.json([{ number: 17, comments: 2 }]);
+  };
+  expect(await collectGitHub({ outFile, repo, limit: 2, fetchImpl })).toEqual({ written: 2, complete: false });
+  const lines = fs.readFileSync(outFile, "utf8").trim().split("\n");
+  expect(lines.map((line) => JSON.parse(line).id)).toEqual(["acme/widget#17", "acme/widget#17/comment-23"]);
+  expect(fs.readdirSync(path.dirname(outFile))).toEqual(["threads.jsonl"]);
+});
+
+it.each([true, false])("preserves external updates during an uncheckpointed run (existing file: %s)", async (exists) => {
+  const { outFile, repo, limit } = fixture();
+  if (exists) fs.writeFileSync(outFile, "old");
+  const fetchImpl = async () => {
+    fs.writeFileSync(outFile, "updated during the request");
+    return page();
+  };
+  await expect(collectGitHub({ outFile, repo, limit, fetchImpl })).rejects.toThrow(/changed while collecting/);
+  expect(fs.readFileSync(outFile, "utf8")).toBe("updated during the request");
+  expect(fs.readdirSync(path.dirname(outFile))).toEqual(["threads.jsonl"]);
+});

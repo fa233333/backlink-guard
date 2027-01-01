@@ -20,15 +20,17 @@ function abandoned(name: string): boolean {
 
 // Register before checking for other writers. Two concurrent starts may
 // contend, but neither can miss an owner that is already writing this file.
-export function claimCollectionFile(file: string): () => void {
+export function claimCollectionFile(file: string) {
   const directory = path.join(path.dirname(file), `.${path.basename(file)}.backlink-guard.lock`);
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
   if (!fs.lstatSync(directory).isDirectory()) throw new GuardError(`Invalid collection lock for ${file}`);
   const owner = `${process.pid}-${randomUUID()}@${host}`;
+  // The private marker can also hold an uncheckpointed snapshot. Renaming
+  // it publishes the finished file in one step on the same filesystem.
   const marker = path.join(directory, owner);
   fs.writeFileSync(marker, "", { flag: "wx", mode: 0o600 });
   const release = () => {
-    fs.unlinkSync(marker);
+    fs.rmSync(marker, { force: true });
     try {
       fs.rmdirSync(directory);
     } catch (error) {
@@ -43,7 +45,7 @@ export function claimCollectionFile(file: string): () => void {
       // Only remove the dead process's unique marker, never a newer writer's.
       fs.unlinkSync(path.join(directory, other));
     }
-    return release;
+    return { stagingFile: marker, release };
   } catch (error) {
     release();
     throw error;

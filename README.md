@@ -91,7 +91,9 @@ node dist/cli.js collect --repo owner/name --out threads.jsonl --limit 100 --sta
 
 An incomplete collection exits with code `2`. Point a JSONL source in your config at `threads.jsonl` to use the snapshot in subsequent checks.
 
-Keep the JSONL output and state file together, using different paths. To resume after hitting the limit, rerun the command with the same repository, the same files, and a larger `--limit`. The limit counts records already written. Without an existing state file, a fresh run replaces the output after validating the first page.
+Keep the JSONL output and state file together, using different paths. To resume after hitting the limit, rerun the command with the same repository, the same files, and a larger `--limit`. The limit counts records already written. With a new `--state` path, collection replaces the output after validating the first page and saves progress for retries.
+
+Without `--state`, collection replaces the output only when it finishes or reaches your limit. A failed request leaves the previous snapshot intact. Use separate paths for concurrent runs.
 
 Each checkpoint records the repository, issue page, record count, and completion status. Older checkpoints still work when the JSONL records match the repository. If collection stops during a page, a retry reads that page again and skips IDs already saved. A completed checkpoint reuses the existing snapshot. Choose new output and state paths to collect a fresh snapshot.
 
