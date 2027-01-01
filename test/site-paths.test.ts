@@ -56,6 +56,21 @@ describe("site paths and encodings", () => {
     expect(report.findings.every((finding) => finding.head.redirected)).toBe(true);
   });
 
+  it("isolates conflicting decoded rules regardless of key order and accepts matching aliases", () => {
+    const { baseDir, headDir, check } = fixture();
+    for (const name of ["a", "b"]) fs.writeFileSync(path.join(baseDir, name + ".html"), "old");
+    fs.writeFileSync(path.join(headDir, "ok.html"), "new");
+    const aliases = [["/a", "/ok"], ["/%61", "/missing"], ["a", "/ok"]];
+    for (const entries of [aliases, [...aliases].reverse(), aliases.slice(0, 2), aliases.slice(0, 2).reverse()]) {
+      fs.writeFileSync(path.join(headDir, "redirects.json"), JSON.stringify({
+        ...Object.fromEntries(entries), "/b": "/ok", "/%62": "/ok",
+      }));
+      const report = check(["/widget/a", "/widget/b"]);
+      expect(report.findings[0]?.head).toMatchObject({ state: "unknown", reason: "Conflicting redirect targets" });
+      expect(report.findings[1]?.verdict).toBe("compatible");
+    }
+  });
+
   it("matches a slashless root key and literal percent signs under a Unicode site prefix", () => {
     const { baseDir, headDir, check } = fixture("https://docs.example.org/中文/手册/");
     fs.writeFileSync(path.join(baseDir, "index.html"), "<p>home</p>");
