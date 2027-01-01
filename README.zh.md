@@ -77,6 +77,7 @@ node dist/cli.js collect --repo owner/name --out threads.jsonl --limit 100 --sta
 
 - 检查范围限于所提供来源中指向文档站的绝对链接。检查器会跳过代码示例，识别 HTML 的 `id` 和 `a[name]` 锚点。
 - 最多跟踪 8 次跳转。
+- 支持浏览器的 `#top` 回退，并单独检查 `#linux:~:text=Linux` 中的 `linux` 锚点。离线检查不验证文本高亮；没有可用回退锚点时，结果保持待核实。
 - 不爬全网，不修改其他仓库。
 - 跨站跳转保持待核实。
 

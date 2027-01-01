@@ -107,6 +107,7 @@ Rate-limited requests get up to two retries. The collector uses GitHub's `Retry-
 
 - The checker reads absolute links to your configured site from the sources you supply. Markdown links, reference links, autolinks, HTML links and bare URLs are supported. Code examples are skipped.
 - It checks HTML `id` and legacy `a[name]` anchors and follows up to eight local redirects. Suggested replacements are for review.
+- It recognizes `#top` and checks the element anchor before a text directive such as `#linux:~:text=Linux`. Text matching itself is unverified; without a usable fallback anchor, the result is `unknown`.
 - No live crawl and no automatic edits to other repositories.
 - Cross-site redirects stay unverified.
 
