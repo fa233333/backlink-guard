@@ -6,8 +6,11 @@ import { isInsideSite, normalizeSitePath, pageUrl, reportUrl, safeDecode } from 
 
 import { lookupPage, type SiteIndex } from "./html-index.js";
 
+const CONFLICT = Symbol("conflicting redirect targets");
+type RedirectRule = string | typeof CONFLICT;
+
 export interface RedirectMap {
-  rules: Map<string, string>;
+  rules: Map<string, RedirectRule>;
   file: string | null;
 }
 
@@ -43,10 +46,12 @@ export function loadRedirects(buildRoot: string, configuredName: string | null):
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     throw new GuardError("redirects.json must be an object");
   }
-  const rules = new Map<string, string>();
+  const rules = new Map<string, RedirectRule>();
   for (const [from, to] of Object.entries(raw as Record<string, unknown>)) {
     if (typeof to !== "string") throw new GuardError(`Redirect target for ${from} must be a string`);
-    rules.set(normalizeRedirectKey(from), to);
+    const key = normalizeRedirectKey(from);
+    const previous = rules.get(key);
+    rules.set(key, previous === undefined || previous === to ? to : CONFLICT);
   }
   return { rules, file };
 }
@@ -83,7 +88,7 @@ function siteRelativeRedirect(siteUrl: URL, rawPath: string, allowUnprefixed: bo
   return allowUnprefixed ? normalizeSitePath("/", pathName) : null;
 }
 
-function redirectRule(rules: Map<string, string>, sitePath: string, siteUrl: URL): string | undefined {
+function redirectRule(rules: Map<string, RedirectRule>, sitePath: string, siteUrl: URL): RedirectRule | undefined {
   const slashless = sitePath.replace(/\/$/, "");
   const slashed = sitePath.endsWith("/") ? sitePath : `${sitePath}/`;
   const prefix = safeDecode(siteUrl.pathname).replace(/\/$/, "");
@@ -134,6 +139,9 @@ export function resolveReference(
   let redirected = false;
   for (let hop = 0; hop < 8; hop += 1) {
     const configured = redirectRule(redirects.rules, sitePath, siteUrl);
+    if (configured === CONFLICT) {
+      return { state: "unknown", reason: "Conflicting redirect targets", hops, finalUrl: null, redirected };
+    }
     const stub = configured ? null : lookupPage(index, sitePath).page;
     const rule = configured || stub?.redirectTo;
     if (!rule) break;
