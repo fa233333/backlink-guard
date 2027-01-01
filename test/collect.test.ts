@@ -208,6 +208,41 @@ describe("limits and retries", () => {
     expect(calls).toBe(2);
   });
 
+  it("retries only the affected comment page on secondary limits without retry headers", async () => {
+    const options = fixture();
+    const calls: string[] = [];
+    const delays: number[] = [];
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = String(input);
+      calls.push(url);
+      if (!url.includes("/comments")) return Response.json([{ number: 1, comments: 1 }]);
+      if (calls.length <= 3) {
+        return Response.json(
+          { message: "You have exceeded a secondary rate limit. Please wait before trying again." },
+          { status: 403, headers: { "x-ratelimit-remaining": "103" } },
+        );
+      }
+      return Response.json([{ id: 42 }]);
+    };
+    const result = await collectGitHub({ ...options, fetchImpl, sleep: async (ms) => { delays.push(ms); } });
+    expect(result).toEqual({ written: 2, complete: true });
+    expect(delays).toEqual([60_000, 120_000]);
+    expect(calls).toHaveLength(4);
+    expect(new Set(calls.slice(1)).size).toBe(1);
+    expect(ids(options.outFile)).toEqual(["acme/widget#1", "acme/widget#1/comment-42"]);
+  });
+
+  it("returns ordinary permission errors immediately without exposing the response body", async () => {
+    const sleep = vi.fn(async (_ms: number) => {});
+    const fetchImpl = vi.fn(async () => Response.json({
+      message: "Resource not accessible by integration",
+      details: "PRIVATE. You have exceeded a secondary rate limit.",
+    }, { status: 403 }));
+    await expect(collectGitHub({ ...fixture(), fetchImpl, sleep })).rejects.toThrow(/^GitHub request failed with 403$/);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
   it("does not sleep again after the last rate-limited response", async () => {
     const fetchImpl = vi.fn(async () => new Response(null, { status: 429 }));
     const delays: number[] = [];

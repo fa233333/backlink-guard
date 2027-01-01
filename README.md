@@ -97,7 +97,7 @@ Without `--state`, collection replaces the output only when it finishes or reach
 
 Each checkpoint records the repository, issue page, record count, and completion status. Older checkpoints still work when the JSONL records match the repository. If collection stops during a page, a retry reads that page again and skips IDs already saved. A completed checkpoint reuses the existing snapshot. Choose new output and state paths to collect a fresh snapshot.
 
-Rate-limited requests get up to two retries. The collector uses GitHub's `Retry-After` or primary limit reset time when available. Otherwise, it waits one minute and then two minutes. Ordinary permission errors fail immediately.
+Rate-limited requests get up to two retries. The collector uses GitHub's `Retry-After` or primary limit reset time when available. When GitHub reports a secondary limit without timing headers, the collector waits one minute and then two minutes. Ordinary permission errors fail immediately.
 
 ## Coverage and limits
 

@@ -31,10 +31,19 @@ function headers(token?: string): Record<string, string> {
   return result;
 }
 
-function isRateLimited(response: Response): boolean {
+async function isRateLimited(response: Response): Promise<boolean> {
   if (response.status === 429) return true;
   if (response.status !== 403) return false;
-  return response.headers.get("x-ratelimit-remaining") === "0" || response.headers.get("retry-after") !== null;
+  if (response.headers.get("x-ratelimit-remaining") === "0" || response.headers.has("retry-after")) return true;
+
+  // GitHub can report a secondary limit while the primary quota is still positive.
+  try {
+    const body: unknown = await response.json();
+    return !!body && typeof body === "object" && "message" in body && typeof body.message === "string"
+      && /^(?:you have exceeded a secondary rate limit|secondary rate limit exceeded)\b/i.test(body.message.trim());
+  } catch {
+    return false;
+  }
 }
 
 function retryDelay(response: Response, attempt: number): number {
@@ -57,8 +66,10 @@ async function request(url: string, options: CollectOptions): Promise<Response> 
   const attempts = 3;
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     const response = await fetchImpl(url, { headers: headers(options.token) });
-    if (!isRateLimited(response)) return response;
-    await response.body?.cancel();
+    if (response.ok) return response;
+    const limited = await isRateLimited(response);
+    if (!response.bodyUsed) await response.body?.cancel();
+    if (!limited) return response;
     if (attempt + 1 === attempts) break;
     const delay = retryDelay(response, attempt);
     if (delay > 2_147_483_647) throw new GuardError("GitHub retry delay exceeds the supported timer range");
