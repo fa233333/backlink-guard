@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import path from "node:path";
+import { REPORT_TITLE, reportPaths } from "./report-files.js";
 import { reportUrl } from "./paths.js";
 import type { Finding, Report } from "./types.js";
 
@@ -28,7 +28,7 @@ export function stripQuery(value: string): string {
 
 function summaryLines(report: Report): string[] {
   return [
-    "# BacklinkGuard report",
+    REPORT_TITLE,
     "",
     report.summary.empty ? "未收录引用" : `References: ${report.summary.references}`,
     "",
@@ -97,8 +97,7 @@ export function writeReport(report: Report, outDir: string): { jsonPath: string;
     ...report,
     findings: report.findings.map(publicFinding),
   };
-  const jsonPath = path.join(outDir, "report.json");
-  const markdownPath = path.join(outDir, "report.md");
+  const { jsonPath, markdownPath } = reportPaths(outDir);
   fs.writeFileSync(jsonPath, `${JSON.stringify(safe, null, 2)}\n`);
   fs.writeFileSync(markdownPath, renderMarkdown(safe));
   return { jsonPath, markdownPath };

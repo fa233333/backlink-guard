@@ -23,7 +23,7 @@ async function main(): Promise<void> {
   }
   const failOnNew = parseFailOn(failOn);
   const out = path.resolve("backlink-guard-report");
-  const report = runCheck({ configPath: path.resolve(config), baseDir: path.resolve(base), headDir: path.resolve(head) });
+  const report = runCheck({ configPath: path.resolve(config), baseDir: path.resolve(base), headDir: path.resolve(head), outDir: out });
   const written = writeReport(report, out);
   const summary = process.env.GITHUB_STEP_SUMMARY;
   if (summary) fs.appendFileSync(summary, renderStepSummary(report, written.markdownPath));

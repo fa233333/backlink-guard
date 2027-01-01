@@ -7,6 +7,7 @@ import { parseFragment } from "parse5";
 import type { Nodes } from "mdast";
 import type { Reference } from "./types.js";
 import { htmlElements } from "./html-walk.js";
+import { isMarkdownReport } from "./report-files.js";
 import { GuardError } from "./types.js";
 
 const CODE_TAGS = new Set(["pre", "code"]);
@@ -135,29 +136,43 @@ export function extractMarkdown(text: string, meta: Omit<Reference, "line" | "co
 const MARKDOWN_FILE = /\.(md|markdown)$/i;
 const SKIP_DIRS = new Set([".git", "node_modules"]);
 
-export function readMarkdownTree(root: string, sourceId: string): { references: Reference[]; skipped: number } {
+export function readMarkdownTree(
+  root: string,
+  sourceId: string,
+  reports?: ReadonlySet<string>,
+): { references: Reference[]; skipped: number } {
   if (!fs.existsSync(root)) throw new GuardError(`Markdown source ${sourceId} is missing: ${root}`);
   if (!fs.statSync(root).isDirectory()) throw new GuardError(`Markdown source ${sourceId} is not a directory: ${root}`);
   const references: Reference[] = [];
   let skipped = 0;
   const files: string[] = [];
   const rootReal = fs.realpathSync(root);
+  const include = (file: string, real: string) => {
+    if (!reports?.has(real)) {
+      files.push(file);
+      return;
+    }
+    // Only a previous report at this exact destination is generated input.
+    if (!isMarkdownReport(real)) {
+      throw new GuardError(`Cannot write ${real}: it is also a Markdown source`);
+    }
+  };
   const visit = (dir: string) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);
       if (entry.isSymbolicLink()) {
+        let real: string;
         try {
-          const real = fs.realpathSync(full);
-          if (real !== rootReal && !real.startsWith(rootReal + path.sep)) {
+          real = fs.realpathSync(full);
+          if (!real.startsWith(rootReal + path.sep) || !MARKDOWN_FILE.test(entry.name) || !fs.statSync(real).isFile()) {
             skipped += 1;
             continue;
           }
-          const stats = fs.statSync(real);
-          if (stats.isFile() && MARKDOWN_FILE.test(entry.name)) files.push(full);
-          else skipped += 1;
         } catch {
           skipped += 1;
+          continue;
         }
+        include(full, real);
         continue;
       }
       if (entry.isDirectory()) {
@@ -166,14 +181,14 @@ export function readMarkdownTree(root: string, sourceId: string): { references: 
           continue;
         }
         visit(full);
-      } else if (entry.isFile() && MARKDOWN_FILE.test(entry.name)) files.push(full);
+      } else if (entry.isFile() && MARKDOWN_FILE.test(entry.name)) include(full, full);
     }
   };
-  visit(root);
+  visit(rootReal);
   files.sort();
   for (const file of files) {
     const text = fs.readFileSync(file, "utf8");
-    const relative = path.relative(root, file).split(path.sep).join("/");
+    const relative = path.relative(rootReal, file).split(path.sep).join("/");
     const extracted = extractMarkdown(text, {
       sourceId,
       sourceUrl: relative,
