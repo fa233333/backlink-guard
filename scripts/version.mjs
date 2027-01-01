@@ -123,11 +123,11 @@ function replaceLockfile(text, nextVersion) {
     return null;
   }
   if (typeof lock.version !== "string" || typeof lock.packages?.[""]?.version !== "string") return null;
-  const top = replaceOnce(text, /^(\{\n  "name": "backlink-guard",\n  "version": ")[^"]+(")/g, `$1${nextVersion}$2`);
+  const top = replaceOnce(text, /^(\{\r?\n  "name": "backlink-guard",\r?\n  "version": ")[^"]+(")/g, "$1" + nextVersion + "$2");
   if (top === null) return null;
   return replaceOnce(
     top,
-    /("packages": \{\n    "": \{\n      "name": "backlink-guard",\n      "version": ")[^"]+(")/g,
+    /("packages": \{\r?\n    "": \{\r?\n      "name": "backlink-guard",\r?\n      "version": ")[^"]+(")/g,
     `$1${nextVersion}$2`,
   );
 }
