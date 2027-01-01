@@ -29,6 +29,8 @@ Both `check` and `collect` validate the snapshot one record at a time. Invalid r
 
 ## Reference locations
 
+The checker recognizes the browser's case-insensitive `#top` fallback. For an element fragment with a text directive, such as `#linux:~:text=Linux`, it checks the `linux` anchor. It does not verify text highlighting; a text directive with no usable fallback anchor stays `unknown`. An encoded delimiter such as `%3A~%3A` remains part of the element id.
+
 Line and column numbers start at 1. Markdown references point to the link in the text, even when its destination is defined elsewhere. If a label has multiple definitions, the first one wins. HTML links point to the opening `<a>` or `<area>` tag. Repeated links at different locations count separately.
 
 ## Report
