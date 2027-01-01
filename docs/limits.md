@@ -11,3 +11,4 @@
 - Cross-site redirects, loops, malformed percent encoding in redirect paths or fragments, unreadable files, and conflicting routes are `unknown`.
 - Suggestions are guesses and are never applied. A suggestion must match a single candidate and resolve successfully in the new build. If no path or title matches, a unique anchor can identify a candidate.
 - The collector needs network access. Tests use simulated responses.
+- Run one collector per output and checkpoint pair on a local filesystem. A second collector sharing either path exits with code 2. The collector checks for abandoned locks from stopped processes on the same host. Use separate files across hosts or containers. Hard-linked output and checkpoint files are rejected.

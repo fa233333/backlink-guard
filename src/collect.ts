@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { claimCollectionFile } from "./collection-lock.js";
 import { jsonlRows } from "./jsonl-rows.js";
 import { GuardError } from "./types.js";
 
@@ -131,7 +132,14 @@ function readState(file: string, repo: string): CollectState {
 function outputPath(file: string): string {
   const dir = path.dirname(file);
   fs.mkdirSync(dir, { recursive: true });
-  if (fs.lstatSync(file, { throwIfNoEntry: false })) return fs.realpathSync(file);
+  if (fs.lstatSync(file, { throwIfNoEntry: false })) {
+    const real = fs.realpathSync(file);
+    const stats = fs.statSync(real);
+    if (!stats.isFile() || stats.nlink > 1) {
+      throw new GuardError(`Collection requires a regular file without hard links: ${file}`);
+    }
+    return real;
+  }
   return path.join(fs.realpathSync(dir), path.basename(file));
 }
 
@@ -162,6 +170,20 @@ export async function collectGitHub(options: CollectOptions): Promise<{ written:
   const outFile = outputPath(options.outFile);
   const stateFile = options.stateFile ? outputPath(options.stateFile) : undefined;
   if (stateFile === outFile) throw new GuardError("Collection output and state must be different files");
+  const releaseOutput = claimCollectionFile(outFile);
+  try {
+    const releaseState = stateFile ? claimCollectionFile(stateFile) : undefined;
+    try {
+      return await collectSnapshot(options, outFile, stateFile);
+    } finally {
+      releaseState?.();
+    }
+  } finally {
+    releaseOutput();
+  }
+}
+
+async function collectSnapshot(options: CollectOptions, outFile: string, stateFile?: string) {
   const checkpoint = stateFile && fs.existsSync(stateFile) ? readState(stateFile, options.repo) : undefined;
   if (checkpoint && !fs.existsSync(outFile)) {
     throw new GuardError(`Cannot resume collection because ${outFile} is missing`);
