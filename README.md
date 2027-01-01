@@ -28,6 +28,8 @@ After both fixes, **0 new failures** remain. The report still lists `/legacy/` a
 
 For a real documentation move, see the [local replay of the fides Jekyll site](docs/replay-fides.md). All six old URLs from its redirect PR failed after the move and resolved after the redirects were added.
 
+This project is distributed via git tags, not npm.
+
 ## Run the demo
 
 Use Node.js 22 or newer. Once dependencies are installed, the demo runs offline.
@@ -43,7 +45,7 @@ npm run demo
 To try the tagged CLI from the repository root, run this command.
 
 ```bash
-npx --yes github:fa233333/backlink-guard#v0.1.4 check --config examples/demo/config.json --base examples/demo/base --head examples/demo/head --out report
+npx --yes github:fa233333/backlink-guard#v0.1.5 check --config examples/demo/config.json --base examples/demo/base --head examples/demo/head --out report
 ```
 
 Open `report/report.md` for the findings or use `report/report.json` in a script. To make the local CLI fail when a previously valid link breaks, run the same example with `--fail-on new`.
@@ -53,6 +55,8 @@ node dist/cli.js check --config examples/demo/config.json --base examples/demo/b
 ```
 
 The example exits with code `1`. Change `--head` to `examples/demo/head-fixed` and run it again for exit code `0`. Configuration and input errors exit with code `2`.
+
+Without `--fail-on` or `--max-unknown-ratio`, the check writes a report and exits 0. `--fail-on` accepts `new`, `new-unknown`, `unknown`, and `empty`, including comma-separated combinations such as `new,new-unknown`. `--max-unknown-ratio` is a decimal from 0 to 1 and fails when the unknown reference ratio is greater than that value. `backlink-guard --version` prints the package version.
 
 ## Compare two documentation builds
 
@@ -71,7 +75,7 @@ permissions:
 
 steps:
   - uses: actions/checkout@v7
-  - uses: fa233333/backlink-guard@v0.1.4
+  - uses: fa233333/backlink-guard@v0.1.5
     with:
       base: ../base-site
       head: ../head-site
@@ -79,7 +83,7 @@ steps:
       fail-on: new
 ```
 
-The Action installs its own dependencies, writes `backlink-guard-report/`, and sets `new-failures` and `report-path`. `fail-on` accepts `new` or an empty value. Collection stays a separate command and is not part of a pull request check.
+The Action installs its own dependencies, writes `backlink-guard-report/`, and sets `new-failures`, `unknown`, and `report-path`. An empty `fail-on` reports only. Optional strict config can use `fail-on: new,new-unknown`. `max-unknown-ratio` is off unless you set a decimal from 0 to 1. Collection stays a separate command and is not part of a pull request check.
 
 ## Collect GitHub issues, pull requests and comments
 
@@ -89,12 +93,21 @@ Replace `owner/name` with the repository to read. Collection needs network acces
 node dist/cli.js collect --repo owner/name --out threads.jsonl --limit 100 --state collect-state.json
 ```
 
-An incomplete collection exits with code `2`. If you hit the limit, keep both files and rerun with a higher limit. Point a JSONL source in your config at `threads.jsonl` to use the snapshot in subsequent checks.
+An incomplete collection exits with code `2`. Point a JSONL source in your config at `threads.jsonl` to use the snapshot in subsequent checks.
+
+Keep the JSONL output and state file together, using different paths. To resume after hitting the limit, rerun the command with the same repository, the same files, and a larger `--limit`. The limit counts records already written. With a new `--state` path, collection replaces the output after validating the first page and saves progress for retries.
+
+Without `--state`, collection replaces the output only when it finishes or reaches your limit. A failed request leaves the previous snapshot intact. Use separate paths for concurrent runs.
+
+Each checkpoint records the repository, issue page, record count, and completion status. Older checkpoints still work when the JSONL records match the repository. If collection stops during a page, a retry reads that page again and skips IDs already saved. A completed checkpoint reuses the existing snapshot. Choose new output and state paths to collect a fresh snapshot.
+
+Rate-limited requests get up to two retries. The collector uses GitHub's `Retry-After` or primary limit reset time when available. When GitHub reports a secondary limit without timing headers, the collector waits one minute and then two minutes. Ordinary permission errors fail immediately.
 
 ## Coverage and limits
 
 - The checker reads absolute links to your configured site from the sources you supply. Markdown links, reference links, autolinks, HTML links and bare URLs are supported. Code examples are skipped.
 - It checks HTML `id` and legacy `a[name]` anchors and follows up to eight local redirects. Suggested replacements are for review.
+- It recognizes `#top` and checks the element anchor before a text directive such as `#linux:~:text=Linux`. Text matching itself is unverified; without a usable fallback anchor, the result is `unknown`.
 - No live crawl and no automatic edits to other repositories.
 - Cross-site redirects stay unverified.
 

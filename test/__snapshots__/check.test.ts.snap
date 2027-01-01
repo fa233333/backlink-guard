@@ -4,18 +4,39 @@ exports[`demo fixture > finds the required before-and-after counts 1`] = `
 {
   "coverage": {
     "failures": [],
+    "scope": {
+      "activeSources": 2,
+      "baseFiles": 5,
+      "baseUnknown": 0,
+      "brokenToUnknown": 0,
+      "checked": 7,
+      "configuredSources": 2,
+      "duplicates": 0,
+      "extracted": 7,
+      "headFiles": 6,
+      "outOfScope": 0,
+      "site": "https://docs.example.org/widget/",
+      "unknownRatio": 0.14285714285714285,
+      "validToUnknown": 1,
+    },
     "snapshot": "local",
     "sources": [
       {
+        "checked": 6,
+        "duplicates": 0,
         "id": "community/guide",
         "location": "guide",
+        "outOfScope": 0,
         "references": 6,
         "skipped": 0,
         "type": "markdown",
       },
       {
+        "checked": 1,
+        "duplicates": 0,
         "id": "discussions",
         "location": "threads.jsonl",
+        "outOfScope": 0,
         "references": 1,
         "skipped": 0,
         "type": "jsonl",
@@ -227,6 +248,11 @@ exports[`demo fixture > finds the required before-and-after counts 1`] = `
     },
   ],
   "generatedAt": "2026-12-26T00:00:00.000Z",
+  "policy": {
+    "failOn": [],
+    "failures": [],
+    "maxUnknownRatio": null,
+  },
   "schemaVersion": 1,
   "summary": {
     "compatible": 1,

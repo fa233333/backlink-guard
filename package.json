@@ -1,6 +1,6 @@
 {
   "name": "backlink-guard",
-  "version": "0.1.1",
+  "version": "0.1.5",
   "private": true,
   "description": "Compare external documentation references against two static site builds.",
   "type": "module",
@@ -15,7 +15,9 @@
     "build": "tsc -p tsconfig.json",
     "test": "vitest run",
     "demo": "node scripts/demo.mjs",
-    "check": "node dist/cli.js check"
+    "check": "node dist/cli.js check",
+    "version:check": "node scripts/version.mjs check",
+    "version:sync": "node scripts/version.mjs sync"
   },
   "dependencies": {
     "mdast-util-from-markdown": "^2.1.0",

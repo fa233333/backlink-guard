@@ -2,12 +2,15 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Resolution } from "./types.js";
 import { GuardError } from "./types.js";
-import { isInsideSite, normalizeSitePath, safeDecode } from "./paths.js";
+import { fragmentFor, isInsideSite, normalizeSitePath, pageUrl, reportUrl, safeDecode } from "./paths.js";
 
 import { lookupPage, type SiteIndex } from "./html-index.js";
 
+const CONFLICT = Symbol("conflicting redirect targets");
+type RedirectRule = string | typeof CONFLICT;
+
 export interface RedirectMap {
-  rules: Map<string, string>;
+  rules: Map<string, RedirectRule>;
   file: string | null;
 }
 
@@ -43,17 +46,25 @@ export function loadRedirects(buildRoot: string, configuredName: string | null):
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     throw new GuardError("redirects.json must be an object");
   }
-  const rules = new Map<string, string>();
+  const rules = new Map<string, RedirectRule>();
   for (const [from, to] of Object.entries(raw as Record<string, unknown>)) {
     if (typeof to !== "string") throw new GuardError(`Redirect target for ${from} must be a string`);
-    rules.set(normalizeRedirectKey(from), to);
+    const key = normalizeRedirectKey(from);
+    const previous = rules.get(key);
+    rules.set(key, previous === undefined || previous === to ? to : CONFLICT);
   }
   return { rules, file };
 }
 
 function normalizeRedirectKey(value: string): string {
-  const trimmed = value.replace(/^\/+/, "");
-  return `/${trimmed}`;
+  // Match the decoded routes in the HTML index, including literal percent signs.
+  let route = value;
+  try {
+    route = decodeURIComponent(value);
+  } catch {
+    // Generators can also emit file names like "100%" without URL encoding.
+  }
+  return "/" + route.replace(/^\/+/, "");
 }
 
 function hasParentSegment(rule: string): boolean {
@@ -74,22 +85,22 @@ function siteRelativeRedirect(siteUrl: URL, rawPath: string, allowUnprefixed: bo
   // A leading-slash target that omits the site prefix is site-relative.
   // Do not apply that reading after `..` has already climbed out of the prefix:
   // the URL parser removes the climb before this pathname is checked.
-  if (!allowUnprefixed || pathName.split("/").includes("..")) return null;
-  return pathName;
+  return allowUnprefixed ? normalizeSitePath("/", pathName) : null;
 }
 
-function redirectRule(rules: Map<string, string>, sitePath: string, siteUrl: URL): string | undefined {
-  const slashless = sitePath.endsWith("/") && sitePath !== "/" ? sitePath.slice(0, -1) : sitePath;
+function redirectRule(rules: Map<string, RedirectRule>, sitePath: string, siteUrl: URL): RedirectRule | undefined {
+  const slashless = sitePath.replace(/\/$/, "");
   const slashed = sitePath.endsWith("/") ? sitePath : `${sitePath}/`;
-  const prefix = siteUrl.pathname.endsWith("/") ? siteUrl.pathname.slice(0, -1) : siteUrl.pathname;
-  return rules.get(sitePath)
-    ?? rules.get(slashed)
-    ?? rules.get(slashless)
-    ?? (prefix && prefix !== "/" ? rules.get(`${prefix}${sitePath}`) ?? rules.get(`${prefix}${slashed}`) : undefined);
+  const prefix = safeDecode(siteUrl.pathname).replace(/\/$/, "");
+  const match = (base: string) => rules.get(base + sitePath)
+    ?? rules.get(base + slashed)
+    ?? rules.get(base + slashless);
+  return match("") ?? (prefix ? match(prefix) : undefined);
 }
 
-function pageUrl(siteUrl: URL, sitePath: string): URL {
-  return new URL(sitePath.replace(/^\//, ""), siteUrl);
+function unverifiedRedirect(reason: string, hops: string[], url: URL): Resolution {
+  const finalUrl = reportUrl(url);
+  return { state: "unknown", reason, hops: [...hops, finalUrl], finalUrl, redirected: true };
 }
 
 export function resolveReference(
@@ -109,75 +120,69 @@ export function resolveReference(
       return { state: "unknown", reason: "Reference is outside the configured site", hops: [], finalUrl: null, redirected: false };
     }
   } catch (error) {
-    return { state: "unknown", reason: (error as Error).message, hops: [target], finalUrl: null, redirected: false };
+    return { state: "unknown", reason: (error as Error).message, hops: [reportUrl(url)], finalUrl: null, redirected: false };
   }
   let sitePath: string | null;
   let fragment: string;
+  let textDirective: boolean;
   try {
     sitePath = normalizeSitePath(siteUrl.pathname, url.pathname);
-    fragment = url.hash ? safeDecode(url.hash.slice(1)) : "";
+    const parsed = fragmentFor(url);
+    fragment = parsed.anchor;
+    textDirective = parsed.textDirective;
   } catch (error) {
-    return { state: "unknown", reason: (error as Error).message, hops: [target], finalUrl: null, redirected: false };
+    return { state: "unknown", reason: (error as Error).message, hops: [reportUrl(url)], finalUrl: null, redirected: false };
   }
   if (sitePath === null) {
-    return { state: "unknown", reason: "Path is outside the site root", hops: [target], finalUrl: null, redirected: false };
+    return { state: "unknown", reason: "Path is outside the site root", hops: [reportUrl(url)], finalUrl: null, redirected: false };
   }
 
   const hops = [sitePath + (fragment ? `#${fragment}` : "")];
   const seen = new Set<string>([sitePath]);
   let redirected = false;
   for (let hop = 0; hop < 8; hop += 1) {
-    let rule = redirectRule(redirects.rules, sitePath, siteUrl);
-    let fromPage = false;
-    if (!rule) {
-      const current = lookupPage(index, sitePath);
-      if (current.page?.redirectTo) {
-        rule = current.page.redirectTo;
-        fromPage = true;
-      }
+    const configured = redirectRule(redirects.rules, sitePath, siteUrl);
+    if (configured === CONFLICT) {
+      return { state: "unknown", reason: "Conflicting redirect targets", hops, finalUrl: null, redirected };
     }
+    const stub = configured ? null : lookupPage(index, sitePath).page;
+    const rule = configured || stub?.redirectTo;
     if (!rule) break;
     redirected = true;
     let nextUrl: URL;
     try {
-      if (/^https?:\/\//i.test(rule)) nextUrl = new URL(rule);
-      else if (rule.startsWith("/")) nextUrl = new URL(rule, siteUrl.origin);
-      else if (fromPage) nextUrl = new URL(rule, pageUrl(siteUrl, sitePath));
-      else nextUrl = new URL(rule, siteUrl);
+      let base = pageUrl(siteUrl, stub ? sitePath : "/");
+      if (stub?.baseHref && URL.canParse(stub.baseHref, base)) {
+        base = new URL(stub.baseHref, base);
+      }
+      nextUrl = new URL(rule, base);
     } catch {
       return { state: "unknown", reason: "Redirect target is not a valid URL", hops, finalUrl: null, redirected };
     }
     if (nextUrl.protocol !== "http:" && nextUrl.protocol !== "https:") {
-      hops.push(rule);
-      return { state: "unknown", reason: "Redirect target is not a valid URL", hops, finalUrl: rule, redirected };
+      return { state: "unknown", reason: "Redirect target is not a valid URL", hops, finalUrl: null, redirected };
     }
     if (nextUrl.origin !== siteUrl.origin) {
-      hops.push(rule);
-      return {
-        state: "unknown",
-        reason: "Cross-site redirect is not verified",
-        hops,
-        finalUrl: rule,
-        redirected,
-      };
+      return unverifiedRedirect("Cross-site redirect is not verified", hops, nextUrl);
     }
-    const absoluteRule = /^https?:\/\//i.test(rule) || rule.startsWith("//") || rule.startsWith("\\\\");
-    if (absoluteRule && !isInsideSite(siteUrl, nextUrl)) {
-      hops.push(rule);
-      return {
-        state: "unknown",
-        reason: "Redirect leaves the site root",
-        hops,
-        finalUrl: rule,
-        redirected,
-      };
+    const localPath = /^\/(?![/\\])/.test(rule.trim());
+    let nextPath: string | null;
+    try {
+      nextPath = siteRelativeRedirect(siteUrl, nextUrl.pathname, localPath && !hasParentSegment(rule));
+      // URL.hash is empty for both an omitted fragment and an explicit trailing "#".
+      if (nextPath && nextUrl.href.includes("#")) {
+        const parsed = fragmentFor(nextUrl);
+        fragment = parsed.anchor;
+        textDirective = parsed.textDirective;
+      }
+    } catch (error) {
+      if (!(error instanceof GuardError)) throw error;
+      return { state: "unknown", reason: "Redirect target contains illegal URL encoding", hops, finalUrl: null, redirected };
     }
-    const nextPath = siteRelativeRedirect(siteUrl, nextUrl.pathname, !hasParentSegment(rule));
     if (!nextPath) {
-      return { state: "unknown", reason: "Redirect leaves the site root", hops, finalUrl: rule, redirected };
+      return unverifiedRedirect("Redirect leaves the site root", hops, nextUrl);
     }
     sitePath = nextPath;
-    if (nextUrl.hash) fragment = safeDecode(nextUrl.hash.slice(1));
     hops.push(sitePath + (fragment ? `#${fragment}` : ""));
     if (seen.has(sitePath)) {
       return { state: "unknown", reason: "Redirect loop", hops, finalUrl: null, redirected };
@@ -197,7 +202,11 @@ export function resolveReference(
   if (!found.page) {
     return { state: "missing-page", reason: "No HTML page matches this path", hops, finalUrl: null, redirected };
   }
-  if (fragment && !found.page.anchors.has(fragment)) {
+  const anchorExists = !fragment || fragment.toLowerCase() === "top" || found.page.anchors.has(fragment);
+  if (textDirective && (!fragment || !anchorExists)) {
+    return { state: "unknown", reason: "Text fragment matching is not verified offline", hops, finalUrl: sitePath, redirected };
+  }
+  if (!anchorExists) {
     return {
       state: "missing-anchor",
       reason: `Anchor #${fragment} is missing`,
