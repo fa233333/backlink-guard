@@ -5,6 +5,7 @@ import { readJsonl } from "./jsonl.js";
 import { buildIndex, type PageRecord, type SiteIndex } from "./html-index.js";
 import { loadRedirects, resolveReference, type RedirectMap } from "./resolve.js";
 import { isInsideSite, pageUrl } from "./paths.js";
+import { assertSeparateInput, existingReports } from "./report-files.js";
 import { stripQuery } from "./report.js";
 import type {
   CheckPolicy,
@@ -161,13 +162,19 @@ export function runCheck(options: {
   configPath: string;
   baseDir: string;
   headDir: string;
+  outDir?: string;
   now?: string;
 }): Report {
+  const reports = existingReports(options.outDir);
+  assertSeparateInput(reports, options.configPath);
   const config = loadConfig(options.configPath);
   const collected: CollectedReference[] = [];
   const coverageSources: CoverageSource[] = [];
   config.sources.forEach((source, configSourceIndex) => {
-    const loaded = source.type === "markdown" ? readMarkdownTree(source.root, source.id) : readJsonl(source.file, source.id);
+    if (source.type === "jsonl") assertSeparateInput(reports, source.file);
+    const loaded = source.type === "markdown"
+      ? readMarkdownTree(source.root, source.id, reports)
+      : readJsonl(source.file, source.id);
     for (const reference of loaded.references) {
       collected.push({ ...reference, configSourceIndex });
     }
@@ -210,6 +217,8 @@ export function runCheck(options: {
   const headIndex = buildIndex(options.headDir);
   const baseRedirects = loadRedirects(options.baseDir, config.redirects);
   const headRedirects = loadRedirects(options.headDir, config.redirects);
+  assertSeparateInput(reports, baseRedirects.file);
+  assertSeparateInput(reports, headRedirects.file);
 
   const grouped = new Map<string, CollectedReference[]>();
   for (const reference of references) {

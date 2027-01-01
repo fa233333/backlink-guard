@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { claimCollectionFile } from "./collection-lock.js";
 import { jsonlRows } from "./jsonl-rows.js";
 import { GuardError } from "./types.js";
 
@@ -131,7 +132,14 @@ function readState(file: string, repo: string): CollectState {
 function outputPath(file: string): string {
   const dir = path.dirname(file);
   fs.mkdirSync(dir, { recursive: true });
-  if (fs.lstatSync(file, { throwIfNoEntry: false })) return fs.realpathSync(file);
+  if (fs.lstatSync(file, { throwIfNoEntry: false })) {
+    const real = fs.realpathSync(file);
+    const stats = fs.statSync(real);
+    if (!stats.isFile() || stats.nlink > 1) {
+      throw new GuardError(`Collection requires a regular file without hard links: ${file}`);
+    }
+    return real;
+  }
   return path.join(fs.realpathSync(dir), path.basename(file));
 }
 
@@ -162,6 +170,33 @@ export async function collectGitHub(options: CollectOptions): Promise<{ written:
   const outFile = outputPath(options.outFile);
   const stateFile = options.stateFile ? outputPath(options.stateFile) : undefined;
   if (stateFile === outFile) throw new GuardError("Collection output and state must be different files");
+  const output = claimCollectionFile(outFile);
+  try {
+    if (!stateFile) {
+      const original = fs.lstatSync(outFile, { bigint: true, throwIfNoEntry: false });
+      if (original) fs.accessSync(outFile, fs.constants.W_OK);
+      const result = await collectSnapshot(options, output.stagingFile);
+      const current = fs.lstatSync(outFile, { bigint: true, throwIfNoEntry: false });
+      if (current?.dev !== original?.dev || current?.ino !== original?.ino
+        || current?.size !== original?.size || current?.ctimeNs !== original?.ctimeNs) {
+        throw new GuardError("Collection output changed while collecting, refusing to replace it");
+      }
+      if (original) fs.chmodSync(output.stagingFile, Number(original.mode) & 0o777);
+      fs.renameSync(output.stagingFile, outFile);
+      return result;
+    }
+    const checkpoint = claimCollectionFile(stateFile);
+    try {
+      return await collectSnapshot(options, outFile, stateFile);
+    } finally {
+      checkpoint.release();
+    }
+  } finally {
+    output.release();
+  }
+}
+
+async function collectSnapshot(options: CollectOptions, outFile: string, stateFile?: string) {
   const checkpoint = stateFile && fs.existsSync(stateFile) ? readState(stateFile, options.repo) : undefined;
   if (checkpoint && !fs.existsSync(outFile)) {
     throw new GuardError(`Cannot resume collection because ${outFile} is missing`);
@@ -200,7 +235,7 @@ export async function collectGitHub(options: CollectOptions): Promise<{ written:
     const response = await request(url, options);
     const items = await readPage(response, "issue");
     // Keep the previous snapshot intact until the first page is usable.
-    if (!checkpoint && state.page === 1) fs.writeFileSync(outFile, "");
+    if (stateFile && !checkpoint && state.page === 1) fs.writeFileSync(outFile, "");
     if (!items.length && !hasNextPage(response)) return finish(true);
 
     for (const item of items) {

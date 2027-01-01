@@ -13,3 +13,4 @@
 - The collector needs network access. Tests use simulated responses.
 - Reports cover only the sources listed in the config. They do not measure how many external links exist elsewhere.
 - An `unknown` verdict is not confirmation that a reference works. By default unknown results do not fail the check. Use `--fail-on unknown`, `--fail-on new-unknown`, or `--max-unknown-ratio` when those results should fail CI.
+- Run one collector per output and checkpoint pair on a local filesystem. A second collector sharing either path exits with code 2. The collector checks for abandoned locks from stopped processes on the same host. Use separate files across hosts or containers. Hard-linked output and checkpoint files are rejected.

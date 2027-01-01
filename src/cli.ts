@@ -58,6 +58,7 @@ async function main(): Promise<void> {
       configPath: path.resolve(config),
       baseDir: path.resolve(base),
       headDir: path.resolve(head),
+      outDir: path.resolve(out),
     }), policy);
     const written = writeReport(report, path.resolve(out));
     console.log(renderSummary(report));

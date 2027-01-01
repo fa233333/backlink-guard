@@ -24,7 +24,7 @@ async function main(): Promise<void> {
   }
   const policy = parseCheckPolicy(failOn, maxUnknownRatio);
   const out = path.resolve("backlink-guard-report");
-  const report = applyPolicy(runCheck({ configPath: path.resolve(config), baseDir: path.resolve(base), headDir: path.resolve(head) }), policy);
+  const report = applyPolicy(runCheck({ configPath: path.resolve(config), baseDir: path.resolve(base), headDir: path.resolve(head), outDir: out }), policy);
   const written = writeReport(report, out);
   const summary = process.env.GITHUB_STEP_SUMMARY;
   if (summary) fs.appendFileSync(summary, renderStepSummary(report, written.markdownPath));
