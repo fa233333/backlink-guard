@@ -161,23 +161,27 @@ export function resolveReference(
         redirected,
       };
     }
-    const absoluteRule = /^https?:\/\//i.test(rule) || rule.startsWith("//") || rule.startsWith("\\\\");
-    if (absoluteRule && !isInsideSite(siteUrl, nextUrl)) {
-      hops.push(rule);
-      return {
-        state: "unknown",
-        reason: "Redirect leaves the site root",
-        hops,
-        finalUrl: rule,
-        redirected,
-      };
+    try {
+      const absoluteRule = /^https?:\/\//i.test(rule) || rule.startsWith("//") || rule.startsWith("\\\\");
+      if (absoluteRule && !isInsideSite(siteUrl, nextUrl)) {
+        hops.push(rule);
+        return {
+          state: "unknown",
+          reason: "Redirect leaves the site root",
+          hops,
+          finalUrl: rule,
+          redirected,
+        };
+      }
+      const nextPath = siteRelativeRedirect(siteUrl, nextUrl.pathname, !hasParentSegment(rule));
+      if (!nextPath) {
+        return { state: "unknown", reason: "Redirect leaves the site root", hops, finalUrl: rule, redirected };
+      }
+      sitePath = nextPath;
+      if (nextUrl.hash) fragment = safeDecode(nextUrl.hash.slice(1));
+    } catch {
+      return { state: "unknown", reason: "Redirect target contains illegal URL encoding", hops, finalUrl: null, redirected };
     }
-    const nextPath = siteRelativeRedirect(siteUrl, nextUrl.pathname, !hasParentSegment(rule));
-    if (!nextPath) {
-      return { state: "unknown", reason: "Redirect leaves the site root", hops, finalUrl: rule, redirected };
-    }
-    sitePath = nextPath;
-    if (nextUrl.hash) fragment = safeDecode(nextUrl.hash.slice(1));
     hops.push(sitePath + (fragment ? `#${fragment}` : ""));
     if (seen.has(sitePath)) {
       return { state: "unknown", reason: "Redirect loop", hops, finalUrl: null, redirected };

@@ -13,6 +13,7 @@ Status: public at https://github.com/fa233333/backlink-guard. MIT license. Curre
 - README first screen, demo screenshot, MIT license, and v0.1.0 release
 - Local replay of the public fides documentation move, recorded in `docs/replay-fides.md`
 - Redirect targets that include the site path prefix, and HTML redirect stubs
+- Invalid encoding in redirect paths and anchors is reported as `unknown` without stopping other checks
 
 ## Not done
 
