@@ -35,9 +35,11 @@ describe("version consistency", () => {
     expect(result.stderr).toContain("README.md");
   });
 
-  it("syncs every target and keeps historical notes", () => {
+  it.each(["\n", "\r\n"])("syncs every target and keeps historical notes with %j endings", (eol) => {
     const dir = tempDir("version-sync");
     copyRepo(dir);
+    const lockPath = path.join(dir, "package-lock.json");
+    fs.writeFileSync(lockPath, fs.readFileSync(lockPath, "utf8").replace(/\r?\n/g, eol));
     const before = fs.readFileSync(path.join(dir, "docs/handoff.md"), "utf8");
     expect(before).toContain("v0.1.0 release");
     const result = version(["sync", "0.1.6", "--root", dir]);
@@ -46,6 +48,7 @@ describe("version consistency", () => {
     const lock = JSON.parse(fs.readFileSync(path.join(dir, "package-lock.json"), "utf8"));
     expect(lock.version).toBe("0.1.6");
     expect(lock.packages[""].version).toBe("0.1.6");
+    expect(fs.readFileSync(lockPath, "utf8").includes("\r\n")).toBe(eol === "\r\n");
     expect(fs.readFileSync(path.join(dir, "README.md"), "utf8")).toContain("github:fa233333/backlink-guard#v0.1.6");
     expect(fs.readFileSync(path.join(dir, "examples/pr-check.yml"), "utf8")).toContain("fa233333/backlink-guard@v0.1.6");
     const handoff = fs.readFileSync(path.join(dir, "docs/handoff.md"), "utf8");

@@ -24,7 +24,7 @@ describe("redirect path and fragment handling", () => {
     (rule) => {
       expect(resolve(rule)).toMatchObject({
         state: "unknown",
-        reason: expect.stringContaining("Illegal encoding"),
+        reason: "Redirect target contains illegal URL encoding",
         redirected: true,
       });
     },
